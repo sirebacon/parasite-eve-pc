@@ -66,6 +66,12 @@ FieldActor *Scene_LoadMap(u8 *scene, FieldActor *after, int allocateFull)
     if (!scene || scene[0] >= sizeof(g_FieldActorTypeCallbacks) / sizeof(*g_FieldActorTypeCallbacks)) return NULL;
     available = g_EntityFreeListHead;
     if (!available) return 0;
+    RenderObjectHeader *model = scene[0] < 10 ? g_GameState.bank_slots[scene[0]] : NULL;
+    allocation = NULL;
+    if (model) {
+        allocation = Entity_AllocBlock(Entity_ModelAllocationSize(model, allocateFull));
+        if (!allocation) return NULL;
+    }
     actor = available;
     nextFree = actor->next;
     g_EntityFreeListHead = nextFree;
@@ -107,11 +113,7 @@ FieldActor *Scene_LoadMap(u8 *scene, FieldActor *after, int allocateFull)
     }
     actor->type_id = scene[0];
     actor->sub_id = scene[1];
-    if (scene[0] < 10) {
-        actor->model_state.model_header = g_GameState.bank_slots[scene[0]];
-    } else {
-        actor->model_state.allocation_active = 0;
-    }
+    actor->model_state.model_header = model;
     serial = g_EntitySerialCounter;
     actor->flags = 0x10000000;
     actor->anim_step = 0x10000;
@@ -154,23 +156,12 @@ FieldActor *Scene_LoadMap(u8 *scene, FieldActor *after, int allocateFull)
         }
     }
 
-    if (allocateFull) {
-        allocation = Entity_AllocBlock(2 * (actor->model_state.model_header->packet34_count * sizeof(RenderPacket34) +
-            actor->model_state.model_header->packet28_count * sizeof(RenderPacket28) +
-            actor->model_state.model_header->packet24_count * sizeof(RenderPacket24) +
-            actor->model_state.model_header->packet1c_count * sizeof(RenderPacket1C)) +
-            actor->model_state.model_header->animation_entry_count * sizeof(RenderAnimationLookupEntry) +
-            actor->model_state.model_header->part_count * sizeof(RenderMatrix) + 2 * sizeof(RenderShadowQuad));
-    } else {
-        allocation = Entity_AllocBlock(actor->model_state.model_header->animation_entry_count * sizeof(RenderAnimationLookupEntry) + actor->model_state.model_header->part_count * sizeof(RenderMatrix) + 2 * sizeof(RenderShadowQuad));
-        actor->flags |= 0x600000A0;
-    }
+    if (!allocateFull) actor->flags |= 0x600000A0;
     actor->allocation_block = (uintptr_t)allocation;
 
     if (scene[0] == 0 && (areaType = &g_SceneAreaType)) {
-        Render_SetupEntityPrims(&actor->render_object, actor->model_state.model_header, allocation + 2 * sizeof(RenderShadowQuad), 0x3C0,
-                                0x100, 0, 0x1C0, 2, (s8 **)&renderSetup,
-                                allocateFull);
+        Render_SetupPlayerModel(&actor->render_object, actor->model_state.model_header,
+                                allocation + 2 * sizeof(RenderShadowQuad), allocateFull);
     } else {
         archive = *g_LoadedSceneAssetBlock;
         directory = SceneAsset_ResolveOffset(archive, archive->directoryOffset);
@@ -367,7 +358,17 @@ void Entity_FrameUpdate(void) {
                 object = &entity->render_object;
                 Render_InitRoomPrimState(object);
                 if (entity->action_data != 0) {
-                    Anim_BuildRotationMatrices(object, entity->action_data, (s16)entity->anim.parts.integer);
+                    if (entity == g_PlayerEntity && !(g_GameStateFlags & 2)) {
+                        const RenderRotationOverride first = object->rotation_overrides[0];
+                        const RenderRotationOverride second = object->rotation_overrides[1];
+                        PE_HOOK(PE_HOOK_CUTSCENE_WEAPON_POSE, object);
+                        Anim_BuildRotationMatrices(object, entity->action_data, (s16)entity->anim.parts.integer);
+                        object->rotation_overrides[0] = first;
+                        object->rotation_overrides[1] = second;
+                        PE_HOOK(PE_HOOK_FIELD_WEAPON_POSE, object);
+                    } else {
+                        Anim_BuildRotationMatrices(object, entity->action_data, (s16)entity->anim.parts.integer);
+                    }
                 }
                 Render_TransformVertices(object);
                 Render_TransformSkinnedVertices(object, g_EntityRenderScratch);
@@ -575,6 +576,17 @@ static s32 add_word(s32 lhs, s32 rhs)
     return value <= INT32_MAX ? (s32)value : -1 - (s32)(UINT32_MAX - value);
 }
 
+#ifdef PE_MODS
+static void TraceBattleIntegration(FieldActor *a, const char *path, int requested_x, int requested_z)
+{
+    if (a == g_PlayerEntity || !(g_GameStateBlock.flags & 2) ||
+        (a->base_x == requested_x && a->base_z == requested_z)) return;
+    PeHookMoveResolved move = {a, path, a->base_x, a->base_z, requested_x, requested_z,
+                               a->pos_x, a->pos_z};
+    PE_HOOK(PE_HOOK_MOVE_RESOLVED, &move);
+}
+#endif
+
 void Entity_IntegratePositionFull(FieldActor *a)
 {
     int tmp;
@@ -614,11 +626,17 @@ void Entity_IntegratePositionFull(FieldActor *a)
     a->pos_x = add_word(a->pos_x, a->delta_x);
     a->pos_y = add_word(a->pos_y, a->delta_y);
     a->pos_z = add_word(a->pos_z, a->delta_z);
+#ifdef PE_MODS
+    const int requested_x = a->pos_x, requested_z = a->pos_z;
+#endif
     if (PE_HOOK(PE_HOOK_FIELD_MOVE, a) > 0) {
         a->pos_x = a->base_x;
         a->pos_y = a->base_y;
         a->pos_z = a->base_z;
     }
+#ifdef PE_MODS
+    TraceBattleIntegration(a, "full", requested_x, requested_z);
+#endif
 }
 
 void Entity_IntegratePositionConditional(FieldActor *a)
@@ -653,6 +671,9 @@ void Entity_IntegratePositionConditional(FieldActor *a)
     a->pos_x = add_word(a->pos_x, a->delta_x);
     a->pos_y = add_word(a->pos_y, a->delta_y);
     a->pos_z = add_word(a->pos_z, a->delta_z);
+#ifdef PE_MODS
+    TraceBattleIntegration(a, "conditional", a->pos_x, a->pos_z);
+#endif
 }
 
 void Entity_DispatchCallbacks(FieldActor *arg0) {

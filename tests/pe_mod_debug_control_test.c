@@ -30,6 +30,7 @@
 #include "pe1/battle_context.h"
 #include "pe1/battle_modifiers.h"
 #include "pe1/battle_saved_state.h"
+#include "pe1/font.h"
 #include "pe1/weapon_list_output.h"
 #include "pe_mod_menu.h"
 #include "pe1/field_actor.h"
@@ -37,6 +38,7 @@
 #include "pe1/game_timers.h"
 #include "pe1/inventory_state.h"
 #include "pe1/inventory_queries.h"
+#include "pe1/inventory.h"
 #include "pe1/memcard.h"
 #include "pe1/player_entity.h"
 #include "pe1/scene_dispatch.h"
@@ -79,6 +81,7 @@ BattleEnemySlot g_BattleEnemySlots[7];
 Combatant *g_ActiveActor;
 s32 g_ItemDropRngIndex;
 u8 g_ItemDropRngTable[521];
+InventoryItemWorkspace g_InventoryItemWorkspace;            /* src/main/item/active_list.c: the ammo pool records */
 TextboxEntry g_TextboxEntries[4];
 u8 g_DialogueChoiceCursor;
 unsigned char g_MenuActiveMode;
@@ -102,10 +105,17 @@ static ItemDataRecord s_weapon;
 static PeMenuRow s_row;
 static int s_given;
 static u32 s_levels[99];
+static int s_growth[99];
+FontGlyphSelectionState g_FontSelectionState;
 ItemDataRecord *pe_base_item(unsigned id) { return id && id <= 255 ? &s_weapon : NULL; }
 int Inv_AddItem(int id) { s_given = id; return 0; }
 void Inv_SelectActiveList(int mode) { (void)mode; }
 void *Aya_GetLevelExpTable(void) { return s_levels; }
+void *Aya_GetStatGrowthTable(int index) { (void)index; return s_growth; }
+int Menu_IsEquipSlotActive(void) { return g_FontSelectionState.active != 0; }
+int Render_LoadFontGlyphAlt(void) { g_FontSelectionState.active = 1; return 0; }
+unsigned char Render_FindFontGlyphSlot(void) { return 0; }
+int Menu_GetEquipSlotStateOrIndex(void) { return (int)g_FontSelectionState.codeIndex + 1; }
 void BattleCmd_LoadWeaponModifiers(void) {}
 void Inv_RecalcSlotStats(void) {}
 void Inv_BuildWeaponList(int mode, WeaponListOutput *out) { (void)mode; (void)out; }

@@ -179,7 +179,26 @@ static PeSkin *pe_load(const char *folder) {
     return k;
 }
 
-int pe_skin_available(const char *folder) {
+#define PE_MAX_BUILDERS 8
+static const PeSkinAutoBuilder *s_builders[PE_MAX_BUILDERS];
+static int s_nbuilders;
+
+int pe_skin_register_builder(const PeSkinAutoBuilder *builder) {
+    if (!builder || s_nbuilders >= PE_MAX_BUILDERS) return 0;
+    s_builders[s_nbuilders++] = builder;
+    return 1;
+}
+
+static const PeSkinAutoBuilder *find_builder(const char *folder) {
+    int i;
+    if (!folder || !*folder) return NULL;
+    for (i = 0; i < s_nbuilders; ++i) {
+        if (s_builders[i]->can_build && s_builders[i]->can_build(folder)) return s_builders[i];
+    }
+    return NULL;
+}
+
+int pe_skin_on_disk(const char *folder) {
     char rel[160], path[1200];
     FILE *f;
     PeSkin *k = pe_find(folder, 1);
@@ -192,6 +211,64 @@ int pe_skin_available(const char *folder) {
         if (pe_mod_path(path, sizeof path, rel) == 0 && (f = fopen(path, "rb"))) { fclose(f); k->present = 1; }
     }
     return k->present;
+}
+
+int pe_skin_available(const char *folder) {
+    if (pe_skin_on_disk(folder)) return 1;
+    return find_builder(folder) != NULL;
+}
+
+/* Game model/animation pointers can borrow a loaded skin's buffers. */
+int pe_skin_rebuild_ready(const char *folder) {
+    PeSkin *k = pe_find(folder, 0);
+    return !k || !k->loaded;
+}
+
+void pe_skin_invalidate_cache(const char *folder) {
+    int i;
+    for (i = 0; i < s_skins; ++i) {
+        PeSkin *k = &s_skin[i];
+        if (folder && strcmp(k->folder, folder) != 0) continue;
+        if (s_pointed == k) s_pointed = NULL;
+        if (s_tex == k) { s_tex = NULL; s_tex_known = 0; }
+        free(k->tex.data);   k->tex.data = NULL;   k->tex.size = 0;
+        free(k->model.data); k->model.data = NULL; k->model.size = 0;
+        free(k->rooms.data); k->rooms.data = NULL; k->rooms.size = 0;
+        for (int d = 0; d < 8; ++d) { free(k->day[d].data); k->day[d].data = NULL; k->day[d].size = 0; }
+        k->nrooms = 0;
+        k->checked = 0;
+        k->present = 0;
+        k->loaded = 0;
+        k->ok = 0;
+    }
+}
+
+int pe_skin_ensure(const char *folder, char *why, size_t size) {
+    const PeSkinAutoBuilder *b;
+    if (!folder || !*folder) return 1;
+    if (pe_skin_on_disk(folder)) return 1;
+    b = find_builder(folder);
+    if (!b || !b->build) {
+        if (why && size) snprintf(why, size, "Skin files missing for %s", folder);
+        return 0;
+    }
+    if (!b->build(folder, why, size)) return 0;
+    pe_skin_invalidate_cache(folder);
+    return pe_skin_on_disk(folder);
+}
+
+int pe_skin_preview_source(const char *folder, PeModelSource *out) {
+    const PeSkinAutoBuilder *b;
+    if (!folder || !*folder || !out) return 0;
+    memset(out, 0, sizeof *out);
+    if (pe_skin_on_disk(folder)) {
+        out->kind = PE_MODEL_SKIN;
+        out->folder = folder;
+        return 1;
+    }
+    b = find_builder(folder);
+    if (b && b->preview && b->preview(folder, out)) return 1;
+    return 0;
 }
 
 /* ---- what should be worn ---- */
@@ -304,13 +381,12 @@ static void pe_keep_rooms(void) {
 /* Her actor takes the model and idle row again, as the room load does (step 0x27). */
 static void pe_rebind_player(void) {
     FieldActor *player = g_PlayerEntity;
-    s8 *setup;
     if (!player || !g_GameState.bank_slots[0]) return;
     player->model_state.model_header = g_GameState.bank_slots[0];
     player->action_data = g_GameState.bank_rows[0][PE_IDLE_MODE];
     Entity_SetActionMode((BattleEntity *)player, PE_IDLE_MODE);
-    Render_SetupEntityPrims(&player->render_object, player->model_state.model_header,
-                            (u8 *)player->allocation_block + 2 * sizeof(RenderShadowQuad), 0x3C0, 0x100, 0, 0x1C0, 2, &setup, 1);
+    Render_SetupPlayerModel(&player->render_object, player->model_state.model_header,
+                           (u8 *)player->allocation_block + 2 * sizeof(RenderShadowQuad), 1);
     Render_InitRoomPrimState(&player->render_object);
     Render_DrawWithAnim(&player->render_object, player->action_data, 0, &g_RenderLightingState);
     player->render_object.header->shadow_radius = player->render_object.hit_cylinder.radius * 2;
@@ -390,6 +466,11 @@ static void pe_mirror(void) {
 }
 
 /* ---- hooks ---- */
+static int pe_on_mirror_model(void *owner, void *user) {
+    (void)user;
+    return owner && owner == g_PlayerEntity && (s_pointed || pe_worn_outfit());
+}
+
 static int pe_on_player_bank(void *ctx, void *user) {
     PeSkin *k;
     (void)ctx;
@@ -484,6 +565,7 @@ static int pe_on_load(void *ctx, void *user) {
 }
 
 void pe_skin_register(const char *mod_id) {
+    pe_hook_add(PE_HOOK_MIRROR_MODEL, pe_on_mirror_model, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_PLAYER_BANK, pe_on_player_bank, NULL, PE_PRIORITY_LATE, mod_id);   /* after the Wardrobe's bank */
     pe_hook_add(PE_HOOK_PLAYER_TEXTURES, pe_on_player_textures, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_PLAYER_ROWS, pe_on_player_rows, NULL, PE_PRIORITY_NORMAL, mod_id);

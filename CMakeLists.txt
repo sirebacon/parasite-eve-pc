@@ -17,7 +17,7 @@ if(CMAKE_HOST_APPLE AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET
     set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum supported macOS version")
 endif()
 option(PE_PS5_GAME "Build the native game with the public PS5 SDK" OFF)
-project(parasite-eve-pc VERSION 0.15.0 LANGUAGES C)
+project(parasite-eve-pc VERSION 0.16.0 LANGUAGES C)
 if(PE_PS5_GAME)
     include(cmake/ps5/game.cmake)
 endif()
@@ -26,6 +26,9 @@ option(PE_MACOS_BUNDLE "Package the macOS application bundle" OFF)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
+if(ANDROID)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
 
 option(PE_ENABLE_COVERAGE "Measure execution coverage with Clang/LLVM" OFF)
 if(PE_ENABLE_COVERAGE)
@@ -39,6 +42,8 @@ endif()
 
 option(BUILD_TESTING "Build original game tests" OFF)
 include(CTest)
+
+option(PE_MELEE_PROTOTYPE "Build the experimental Melee Combat features" OFF)
 
 # Mod host (mods/). Off: the PE_HOOK lines compile to nothing.
 option(PE_MODS "Build with the mod host and the mods in mods/" OFF)
@@ -155,6 +160,43 @@ elseif(WIN32)
         URL_HASH SHA256=e8e74cdeefe5fb78b3ae6e90cd542babf788fa9480029cfcee6fd9ced42b7910 EXCLUDE_FROM_ALL)
     FetchContent_MakeAvailable(pe_curl)
     target_link_libraries(pe_download_deps INTERFACE CURL::libcurl)
+elseif(ANDROID)
+    # Android has no system libcurl. Keep the same download and screenshot
+    # implementation, backed by native TLS and the device's system roots.
+    set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+    set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+    set(USE_SHARED_MBEDTLS_LIBRARY OFF CACHE BOOL "" FORCE)
+    set(USE_STATIC_MBEDTLS_LIBRARY ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(pe_mbedtls
+        URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.7/mbedtls-3.6.7.tar.bz2
+        URL_HASH SHA256=a7e8bcbec0e6f761b4af24f25677626b35f762f68eef79c08677a363212d11f6
+        EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(pe_mbedtls)
+    set(MBEDTLS_INCLUDE_DIR "${pe_mbedtls_SOURCE_DIR}/include")
+    set(MBEDTLS_LIBRARY mbedtls)
+    set(MBEDX509_LIBRARY mbedx509)
+    set(MBEDCRYPTO_LIBRARY mbedcrypto)
+    set(BUILD_CURL_EXE OFF CACHE BOOL "" FORCE)
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    set(CURL_USE_MBEDTLS ON CACHE BOOL "" FORCE)
+    set(CURL_USE_OPENSSL OFF CACHE BOOL "" FORCE)
+    set(CURL_USE_LIBPSL OFF CACHE BOOL "" FORCE)
+    set(CURL_USE_LIBSSH2 OFF CACHE BOOL "" FORCE)
+    set(USE_NGHTTP2 OFF CACHE BOOL "" FORCE)
+    set(USE_LIBIDN2 OFF CACHE BOOL "" FORCE)
+    set(CURL_USE_GSSAPI OFF CACHE BOOL "" FORCE)
+    set(CURL_ZLIB OFF CACHE BOOL "" FORCE)
+    set(CURL_BROTLI OFF CACHE BOOL "" FORCE)
+    set(CURL_ZSTD OFF CACHE BOOL "" FORCE)
+    set(CURL_DISABLE_LDAP ON CACHE BOOL "" FORCE)
+    set(HTTP_ONLY ON CACHE BOOL "" FORCE)
+    set(CURL_CA_PATH /system/etc/security/cacerts CACHE STRING "Android trusted certificate directory")
+    FetchContent_Declare(pe_curl
+        URL https://github.com/curl/curl/releases/download/curl-8_23_0/curl-8.23.0.tar.gz
+        URL_HASH SHA256=e3de77cfa6367083c776a26647fc9f633b538c06c3baa73d931a252ac8f72b49
+        EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(pe_curl)
+    target_link_libraries(pe_download_deps INTERFACE CURL::libcurl)
 else()
     find_package(CURL REQUIRED)
     target_link_libraries(pe_download_deps INTERFACE CURL::libcurl)
@@ -165,10 +207,20 @@ else()
 endif()
 
 # The executable starts the original game and compiles its modules in place.
-add_executable(parasite-eve-pc src/main/boot/main.c src/main/boot/crash_report.c src/main/boot/crash_report_posix.c)
+if(ANDROID)
+    add_library(parasite-eve-pc SHARED src/main/boot/main.c src/main/boot/crash_report.c src/main/boot/crash_report_posix.c)
+    set_target_properties(parasite-eve-pc PROPERTIES OUTPUT_NAME main)
+    target_compile_definitions(parasite-eve-pc PRIVATE main=SDL_main)
+else()
+    add_executable(parasite-eve-pc src/main/boot/main.c src/main/boot/crash_report.c src/main/boot/crash_report_posix.c)
+    if(MINGW)
+        # The standalone Windows game must also work without MinGW runtime DLLs.
+        target_link_options(parasite-eve-pc PRIVATE -static)
+    endif()
+endif()
 target_include_directories(parasite-eve-pc PRIVATE include)
 target_link_libraries(parasite-eve-pc PRIVATE psyz pe_download_deps ${CMAKE_DL_LIBS})
-set(PE_BUILD_ID "0.15-source")
+set(PE_BUILD_ID "0.16-source")
 execute_process(COMMAND git rev-parse --short=12 HEAD
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     OUTPUT_VARIABLE PE_GIT_REVISION OUTPUT_STRIP_TRAILING_WHITESPACE
@@ -293,6 +345,16 @@ add_library(parasite-eve-original OBJECT
     src/main/psyq/libsnd/ssinit_c.c
     src/main/save/game_data.c
     src/main/memcard/save_flow.c
+    src/main/memcard/card_store.c
+    src/main/memcard/card_model.c
+    src/main/memcard/card_codec.c
+    src/main/memcard/card_profile.c
+    src/main/memcard/card_plan.c
+    src/main/memcard/card_journal.c
+    src/main/memcard/card_import.c
+    src/main/memcard/card_session.c
+    src/main/memcard/card_history.c
+    src/main/memcard/card_transfer.c
     src/main/menu/inventory.c
     src/main/item/armor_capacity.c
     src/main/render/font.c
@@ -447,6 +509,10 @@ add_library(parasite-eve-original OBJECT
     src/overlays/room_lib/timed_spawn.c
     src/overlays/room_lib/homing_projectile_seeds.c
     src/overlays/room_lib/script_args.c)
+if(PE_MELEE_PROTOTYPE)
+    target_sources(parasite-eve-original PRIVATE src/main/battle/melee.c)
+    target_compile_definitions(parasite-eve-original PRIVATE PE_MELEE_PROTOTYPE=1)
+endif()
 pe_configure_object_library(parasite-eve-original)
 target_link_libraries(parasite-eve-original PRIVATE psyz)
 set_property(SOURCE src/main/boot/init.c src/main/boot/mouse_input.c APPEND PROPERTY INCLUDE_DIRECTORIES
@@ -461,7 +527,7 @@ set(PE_COMMON_GAME_OBJECTS
     $<TARGET_OBJECTS:parasite-eve-original-e08>)
 if(PE_MODS)
     add_subdirectory(mods)
-    list(APPEND PE_COMMON_GAME_OBJECTS $<TARGET_OBJECTS:pe-mods>)
+    list(APPEND PE_COMMON_GAME_OBJECTS ${pe_mod_runtime_objects})
 endif()
 # What the shared game objects need beyond psyz: zipped .pelang files are read with the mod
 # downloads' zip reader (mods/pe_lang/pe_lang_bundle.c).
@@ -537,6 +603,48 @@ if(BUILD_TESTING)
     target_link_libraries(test-mouse-input PRIVATE psyz)
     add_test(NAME host-mouse-input COMMAND test-mouse-input)
     set_tests_properties(host-mouse-input PROPERTIES TIMEOUT 30)
+    # Save import step 1: save-named files that can't be saves leave the slot list for quarantine/.
+    set(PE_CARD_SOURCES src/main/memcard/card_store.c src/main/memcard/card_model.c
+        src/main/memcard/card_codec.c src/main/memcard/card_profile.c src/main/memcard/card_plan.c
+        src/main/memcard/card_journal.c src/main/memcard/card_import.c src/main/memcard/card_session.c src/main/memcard/card_history.c
+        src/main/memcard/card_transfer.c)
+    add_executable(test-card-store tests/card_store_test.c ${PE_CARD_SOURCES})
+    target_include_directories(test-card-store PRIVATE include)
+    target_link_libraries(test-card-store PRIVATE psyz)
+    if(MSVC)
+        target_compile_options(test-card-store PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(test-card-store PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME host-card-store COMMAND ${CMAKE_COMMAND} -E rm -rf "${CMAKE_CURRENT_BINARY_DIR}/card-store-test")
+    set_tests_properties(host-card-store PROPERTIES FIXTURES_SETUP card-store-scratch)
+    add_test(NAME host-card-store-sweep COMMAND test-card-store "${CMAKE_CURRENT_BINARY_DIR}/card-store-test")
+    set_tests_properties(host-card-store-sweep PROPERTIES FIXTURES_REQUIRED card-store-scratch TIMEOUT 30)
+    # Save import step 2: card model, codecs, game profile and planner (pure, no files or UI).
+    add_executable(test-card-import tests/card_import_test.c src/main/memcard/card_model.c
+        src/main/memcard/card_codec.c src/main/memcard/card_profile.c src/main/memcard/card_plan.c)
+    target_include_directories(test-card-import PRIVATE include)
+    if(MSVC)
+        target_compile_options(test-card-import PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(test-card-import PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME host-card-import COMMAND test-card-import "${CMAKE_SOURCE_DIR}/save-editor/samples")
+    set_tests_properties(host-card-import PROPERTIES TIMEOUT 30)
+    # Save import step 3: card store lock, journal, undo, crash rollback and the import runner.
+    add_executable(test-card-journal tests/card_journal_test.c ${PE_CARD_SOURCES})
+    target_include_directories(test-card-journal PRIVATE include)
+    target_link_libraries(test-card-journal PRIVATE psyz)
+    if(MSVC)
+        target_compile_options(test-card-journal PRIVATE /UNDEBUG)
+    else()
+        target_compile_options(test-card-journal PRIVATE -UNDEBUG)
+    endif()
+    add_test(NAME host-card-journal-clean COMMAND ${CMAKE_COMMAND} -E rm -rf "${CMAKE_CURRENT_BINARY_DIR}/card-journal-test")
+    set_tests_properties(host-card-journal-clean PROPERTIES FIXTURES_SETUP card-journal-scratch)
+    add_test(NAME host-card-journal COMMAND test-card-journal "${CMAKE_SOURCE_DIR}/save-editor/samples"
+        "${CMAKE_CURRENT_BINARY_DIR}/card-journal-test")
+    set_tests_properties(host-card-journal PROPERTIES FIXTURES_REQUIRED card-journal-scratch TIMEOUT 30)
     add_executable(test-menu-call-abi tests/original_menu_call_abi.c
         src/main/menu/lists.c src/main/menu/widget.c src/main/item/swap.c
         src/main/draw/text.c src/main/draw/text_render.c src/main/psyq/libds/dssys_3.c)
@@ -663,6 +771,11 @@ if(BUILD_TESTING)
         $<TARGET_OBJECTS:parasite-eve-original-actor-animation>)
     target_include_directories(test-original-actor-animation PRIVATE include tests)
     target_link_libraries(test-original-actor-animation PRIVATE psyz ${PE_COMMON_GAME_LIBS})
+    if(PE_MELEE_PROTOTYPE AND PE_MODS)
+        target_compile_definitions(test-original-actor-animation PRIVATE PE_MELEE_PROTOTYPE=1 PE_MODS=1)
+        add_test(NAME prototype-melee-damage-rules COMMAND test-original-actor-animation
+            --melee-rules ${CMAKE_BINARY_DIR}/melee-rules-evidence)
+    endif()
     add_test(NAME original-game-movie-early-exit COMMAND test-original-actor-animation --movie-early-exit)
     set_tests_properties(original-game-movie-early-exit PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30 LABELS "game-assets;audio")
     add_test(NAME original-game-movie-audio-lock-order COMMAND test-original-actor-animation --movie-audio-lock-order)
@@ -694,6 +807,10 @@ if(BUILD_TESTING)
     set_tests_properties(original-game-hd-backgrounds PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180 LABELS "game-assets;gpu;hd-assets")
     find_package(Python3 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
+        foreach(fixture android_controller_defaults_host controller_settings_chord_host android_launcher_action_host android_save_export_snapshot_host)
+            add_test(NAME host-${fixture} COMMAND ${CMAKE_COMMAND} -E env "CC=\"${CMAKE_C_COMPILER}\"" ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/${fixture}.py)
+            set_tests_properties(host-${fixture} PROPERTIES SKIP_RETURN_CODE 77)
+        endforeach()
         if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang" AND NOT CMAKE_CROSSCOMPILING)
             add_test(NAME vsync-display-selection COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/vsync_display_selection.py
@@ -718,6 +835,10 @@ if(BUILD_TESTING)
             ${CMAKE_SOURCE_DIR}/tests/frame_interpolation.py $<TARGET_FILE:parasite-eve-pc>)
         set_tests_properties(original-game-frame-interpolation PROPERTIES SKIP_RETURN_CODE 77
             TIMEOUT 420 LABELS "game-assets;gpu")
+        add_test(NAME original-game-chinatown-interpolation COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/chinatown_interpolation.py $<TARGET_FILE:parasite-eve-pc>)
+        set_tests_properties(original-game-chinatown-interpolation PROPERTIES SKIP_RETURN_CODE 77
+            TIMEOUT 180 LABELS "game-assets;gpu")
         # Mouse support on the disc: the title, dialogue, the name entry, the Triangle and battle menus.
         add_test(NAME original-game-mouse COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/mouse_game.py $<TARGET_FILE:parasite-eve-pc>
@@ -732,6 +853,25 @@ if(BUILD_TESTING)
                 ${CMAKE_BINARY_DIR}/enemy-import-evidence)
             set_tests_properties(enemy-import-fights PROPERTIES SKIP_RETURN_CODE 77
                 TIMEOUT 900 LABELS "game-assets;mods")
+            if("pe_re_play" IN_LIST PE_MOD_LIST AND "pe_src_re2" IN_LIST PE_MOD_LIST)
+                foreach(campaign IN ITEMS claire leon)
+                    add_test(NAME re2-${campaign}-b-finale COMMAND ${Python3_EXECUTABLE}
+                        ${CMAKE_SOURCE_DIR}/tests/re2_b_finale.py $<TARGET_FILE:parasite-eve-pc>
+                        ${CMAKE_BINARY_DIR}/re2-${campaign}-b-finale-evidence ${campaign})
+                    set_tests_properties(re2-${campaign}-b-finale PROPERTIES SKIP_RETURN_CODE 77
+                        TIMEOUT 900 LABELS "game-assets;mods")
+                endforeach()
+                add_test(NAME re2-rpd-licker COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_SOURCE_DIR}/tests/re2_rpd_licker.py $<TARGET_FILE:parasite-eve-pc>
+                    ${CMAKE_BINARY_DIR}/re2-rpd-licker-evidence)
+                set_tests_properties(re2-rpd-licker PROPERTIES SKIP_RETURN_CODE 77
+                    TIMEOUT 900 LABELS "game-assets;mods")
+                add_test(NAME re2-adult-g-offspring COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_SOURCE_DIR}/tests/re2_adult_g_offspring.py $<TARGET_FILE:parasite-eve-pc>
+                    ${CMAKE_BINARY_DIR}/re2-adult-g-evidence)
+                set_tests_properties(re2-adult-g-offspring PROPERTIES SKIP_RETURN_CODE 77
+                    TIMEOUT 900 LABELS "game-assets;mods")
+            endif()
             add_test(NAME enemy-import-fights-all COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/enemy_import_fights.py $<TARGET_FILE:parasite-eve-pc>
                 ${CMAKE_BINARY_DIR}/enemy-import-all-evidence --all)
@@ -739,11 +879,19 @@ if(BUILD_TESTING)
                 TIMEOUT 3600 LABELS "game-assets;mods;slow")
             # An imported enemy (PE_TEST_ENEMY_PACK, built from the player's own files) in M075's
             # fight: it appears, attacks with its pack's damage, is hurt and dies; the battle is won.
+            # Then M118, whose opening line waits for the player: it joins late and still wins.
             add_test(NAME enemy-import-nemesis COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_SOURCE_DIR}/tests/enemy_import_nemesis.py $<TARGET_FILE:parasite-eve-pc>
                 ${CMAKE_BINARY_DIR}/enemy-import-nemesis-evidence)
             set_tests_properties(enemy-import-nemesis PROPERTIES SKIP_RETURN_CODE 77
-                TIMEOUT 900 LABELS "game-assets;mods")
+                TIMEOUT 1500 LABELS "game-assets;mods")
+            # The same pack in every fight of the list: joining leaves the room's picture whole
+            # (its texture goes to VRAM the room is not using).
+            add_test(NAME enemy-import-rooms COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tests/enemy_import_rooms.py $<TARGET_FILE:parasite-eve-pc>
+                ${CMAKE_BINARY_DIR}/enemy-import-rooms-evidence)
+            set_tests_properties(enemy-import-rooms PROPERTIES SKIP_RETURN_CODE 77
+                TIMEOUT 3600 LABELS "game-assets;mods;slow")
         endif()
         if(PE_MODS AND "pe_lang" IN_LIST PE_MOD_LIST)
             # The text renderer with language packs made from the disc: stretches, name letters,

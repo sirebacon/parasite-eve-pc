@@ -26,6 +26,7 @@ int pe_ui_font_ready(void);
 int pe_ui_surface_begin(PeSurface *s, int w, int h);
 void pe_ui_surface_finish(PeSurface *s);            /* sets the solid texel */
 void pe_ui_surface_free(PeSurface *s);
+void pe_ui_fill_rect(PeSurface *s, int x, int y, int w, int h, PeColor c);
 void pe_ui_fill_round_rect(PeSurface *s, float x, float y, float w, float h, float r, PeColor c);
 float pe_ui_text_width(const char *text, float em);
 void pe_ui_draw_text(PeSurface *s, float x, float baseline, float em, const char *text, PeColor c, PeAlign align);
@@ -37,5 +38,9 @@ int pe_ui_gpu_window_size(int *w, int *h);          /* pixels; 0 if no window */
 /* Show `s` at (x, y) in window pixels, the rest of the screen dimmed by `dim` (0..1). */
 int pe_ui_gpu_show(const PeSurface *s, int x, int y, float dim);
 void pe_ui_gpu_hide(void);
+/* A top-right game HUD image, composited below modal UI. Returns 0 when unavailable. */
+int pe_ui_gpu_show_hud(const uint8_t *rgba, int w, int h, float aspect);
+int pe_ui_gpu_hud_visible(void);
+void pe_ui_gpu_hide_hud(void);
 
 #endif
