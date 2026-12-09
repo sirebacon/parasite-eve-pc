@@ -1,3 +1,6 @@
+#if defined(PE_MELEE_PROTOTYPE) && defined(PE_MODS)
+    if(argc==3 && !strcmp(argv[1],"--melee-rules"))return prototype_melee_damage_rules(argv[2])?0:1;
+#endif
     if(argc==2 && !strcmp(argv[1],"--movie-early-exit")){
         const char *path=getenv("PE_TEST_DISC");if(!path || !*path)return getenv("PE_REQUIRE_GAME_ASSETS")?1:77;
         PeDisc disc={0};if(!pe_disc_open(&disc,path))return 1;
@@ -109,7 +112,19 @@
             ++cases;
         }
         g_GameState.bank_rows[0][2]=old_animation;g_GameStateFlags=old_flags;
-        printf("Original animation event completion: %u parent/self, idle, active/null and finished/pending cases passed\n",cases);
+        /* Effects can outlive their animation event. Retail reads 0 from PS1
+         * low RAM for a cleared event, so the effect must not register a hit. */
+        {
+            FieldFxObject effect={0};FieldActor owner={0};FieldActorState state={0};u8 event[2]={0,1};
+            effect.prefix.actor=&owner;owner.state=&state;state.control10.command_value=120;
+            u8 *events[]={NULL,&event[0],&event[1]};
+            for(unsigned i=0;i<3;++i){
+                state.action_state=events[i];
+                if(FieldFx_TriggerActorHit(&effect) || state.core_flags)return 1;
+                ++cases;
+            }
+        }
+        printf("Original animation event completion: %u parent/self, idle, active/null, finished/pending and cleared-hit cases passed\n",cases);
         return 0;
     }
     if(argc==2 && !strcmp(argv[1],"--sewer-twelve"))return original_sewer_twelve_assets()?0:1;

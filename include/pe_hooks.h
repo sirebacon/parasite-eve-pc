@@ -66,9 +66,7 @@ typedef enum PeHookId {
     PE_HOOK_SLOT_DRAWN,  /* PeHookSlotDrawn: a bag or storage row was drawn (presentation only) */
     PE_HOOK_HP_LOSS, /* PeHookHpLoss: combat HP commit only; previous hook IDs unchanged */
     PE_HOOK_EQUIPMENT_GUARD, /* PeHookEquipmentGuard: nonzero refuses BEFORE native mutation */
-    PE_HOOK_TITLE_FRAME, /* int *: each title-menu frame; set to 1 after loading a save into the runtime
-                          * (as the card load does) to leave the title the way Continue does; appended,
-                          * previous hook IDs unchanged */
+    PE_HOOK_TITLE_FRAME, /* int *: PeTitleRequest; each title-menu frame */
     PE_HOOK_TEXT_STRETCH, /* PeHookTextStretch: the Unicode letters of an F1 C6 stretch; nonzero
                            * gives them (pe1/text_render.h) */
     PE_HOOK_TEXT_LETTER,  /* PeHookTextLetter: how a Unicode letter draws; nonzero handles it */
@@ -107,8 +105,82 @@ typedef enum PeHookId {
     PE_HOOK_FIELD_CAMERA, /* PeHookFieldCamera: nonzero supplies a fixed view for native actor drawing */
     PE_HOOK_FIELD_MOVE, /* FieldActor *: after Aya integrates a movement step; positive consumes it
                          * in a preview and restores her host-room position */
+    PE_HOOK_ITEM_ACTIONS_READY, /* PeHookItemActions: custom actions and initial cursor are ready */
+    PE_HOOK_ITEM_ACTION_ROW, /* PeHookItemActionRow: remap or draw a popup row */
+    PE_HOOK_QUICK_SEND_STACK, /* PeHookQuickSendStack: optional storage stack transfer */
+    PE_HOOK_MIRROR_MODEL, /* FieldActor * reflected owner: return 1 to draw its current model. */
+    PE_HOOK_ENEMY_FIELD, /* PeHookEnemyField: Entity_WriteFieldByCmd entry (script ops 90 / 206 on an
+                          * actor); the value may be changed */
+    PE_HOOK_ENEMY_POWER, /* PeHookEnemyPower: an actor's script sets an attack's power (ops 112 / 183); the
+                          * power may be changed */
+    PE_HOOK_FIELD_WEAPON_DRAW, /* RenderObjectEntity*: field Aya; handled replaces the stock weapon draw */
+    PE_HOOK_CUTSCENE_WEAPON_POSE, /* RenderObjectEntity*: temporary Aya rotation overrides */
+    PE_HOOK_FIELD_WEAPON_POSE, /* RenderObjectEntity*: decoded field Aya pose before transforms */
+    PE_HOOK_EQUIP_ROW, /* PeHookEquipRow: an equipment row's name (Menu_DrawSlotRow) with its record */
+    PE_HOOK_EX_POST_RESET, /* NULL: after Inv_InitNewGameInventory resets inventory and restores tagged EX gear */
+    PE_HOOK_FIELD_FOREGROUND, /* PeHookFieldForeground: submit field overlays before DMA. */
+    PE_HOOK_MOVE_RESOLVED, /* PeHookMoveResolved: requested and resolved actor step, read-only */
+    PE_HOOK_BATTLE_SCRIPT_ASSIGN, /* PeHookBattleScriptAssign: optional branch before a battle script assignment */
+    PE_HOOK_BATTLE_SCRIPT_WAYPOINT, /* PeHookBattleScriptWaypoint: optional replacement for a polygon-tested waypoint */
+    PE_HOOK_BATTLE_SCRIPT_BRANCH, /* PeHookBattleScriptBranch: optional redirect of a battle script jump */
+    PE_HOOK_ENEMY_ATTACK_READY, /* PeHookEnemyAttackReady: return nonzero to retry an unstarted native attack */
+    PE_HOOK_ENEMY_AI_DECISION, /* PeHookEnemyAiDecision: accepted native decision change, read-only */
+    PE_HOOK_AMMO_POOL, /* PeHookAmmoPool: which ammo pool record a weapon or ammo item uses
+                        * (Inv_AmmoPoolIndex); a mod's ammo scheme may pick another; appended */
+    PE_HOOK_SAVE_INVENTORY, /* int *: 0 before native card serialization, 1 after (including failure) */
+    PE_HOOK_TITLE_UI,    /* PeHookTitleUi: title screen overlay / switcher (stage 0 pre-FMV, 1 input, 2 RGB24 render) */
     PE_HOOK_COUNT
 } PeHookId;
+
+typedef enum PeEnemyAiDecisionKind {
+    PE_ENEMY_AI_DEFER,
+    PE_ENEMY_AI_APPROACH,
+    PE_ENEMY_AI_WAYPOINT,
+    PE_ENEMY_AI_RANGE_FALLBACK
+} PeEnemyAiDecisionKind;
+
+typedef struct PeHookEnemyAiDecision {
+    const void *actor;
+    PeEnemyAiDecisionKind kind;
+    unsigned decision_word; /* next script word, or native attack record for a defer */
+    int x, z;              /* accepted coordinates for a waypoint */
+} PeHookEnemyAiDecision;
+
+typedef struct PeHookEnemyAttackReady {
+    const void *actor;
+    unsigned record;
+} PeHookEnemyAttackReady;
+
+typedef struct PeHookBattleScriptAssign {
+    const void *actor;
+    const unsigned char *next_instruction;
+    int branch_word; /* -1 keeps the assignment; otherwise a word offset from actor script base */
+    int value;       /* replacement assignment value when a hook handles it without a branch */
+} PeHookBattleScriptAssign;
+
+typedef struct PeHookBattleScriptBranch {
+    const void *actor;
+    const unsigned char *next_instruction;
+    int branch_word;
+} PeHookBattleScriptBranch;
+
+typedef struct PeHookBattleScriptWaypoint {
+    const void *actor;
+    const unsigned char *next_instruction;
+    int x, z;
+    int require_original_inside;
+} PeHookBattleScriptWaypoint;
+
+typedef struct PeHookMoveResolved {
+    const void *actor;
+    const char *path; /* diagnostic source */
+    int from_x, from_z, requested_x, requested_z, resolved_x, resolved_z;
+} PeHookMoveResolved;
+
+typedef struct PeHookFieldForeground {
+    int slot;
+    void *ordering;     /* RenderNativeTag[4096] */
+} PeHookFieldForeground;
 
 typedef struct PeHookFieldBackground {
     int stage;          /* 0: may skip the room's own tiles; 1: may link packets */
@@ -128,6 +200,13 @@ typedef struct PeHookActorDraw {
     void *actor;         /* FieldActor * */
     const void *view;    /* the entity view matrix (GteMatrix, then the projection distance) */
 } PeHookActorDraw;
+
+/* The ammo pool record (0..8 of g_InvSpecialItemRecords, -1 none) for `item`: `native` is the
+ * game's own choice; a handler may set `pool` to another record. */
+typedef struct PeHookAmmoPool {
+    const struct ItemDataRecord *item;
+    int native, pool;
+} PeHookAmmoPool;
 
 typedef struct PeHookStealResult {
     int item, success;
@@ -154,6 +233,11 @@ typedef struct PeHookEnemyDamage {
     const void *source, *target;
     int *damage;
     int ordinary; /* excludes PE and native instant-kill status effects */
+    /* Extra targets carried by this hit. Applied once, with no extra ammo or hit hooks. */
+    struct {
+        void *target;
+        int damage;
+    } spread[2];
 } PeHookEnemyDamage;
 typedef struct PeHookTargetPreview {
     const void *object; /* RenderObjectEntity * of the selected target */
@@ -186,7 +270,7 @@ typedef struct PeHookSpellDone {
 } PeHookSpellDone;
 
 typedef struct PeHookEquipmentGuard {
-    int kind; /* 0 native value, 1 record, 2 Tools selections */
+    int kind; /* 0 native value, 1 record, 2 Tools selections, 3 transfer from bag */
     int value;
     const struct ItemDataRecord *record;
     unsigned selection;
@@ -199,6 +283,7 @@ typedef struct PeHookHpLoss {
     int current_hp;
     int *loss;
     unsigned source; /* 1hit,2contact,3periodic,4HP-reduction attack */
+    const void *attacker_combatant;
 } PeHookHpLoss;
 
 typedef struct PeHookPlayerMove {
@@ -300,6 +385,11 @@ typedef struct PeHookInvCommand {
     int result; /* a handler returning nonzero replaces the command with this result */
 } PeHookInvCommand;
 
+typedef struct PeHookEquipRow {
+    const struct ItemDataRecord *entry;
+    unsigned char **text;
+} PeHookEquipRow;
+
 typedef struct PeHookToolTransfer {
     unsigned selection; /* the donor's saved selection; the target is the other one */
     int modifier;       /* >= 0: that mod moves; < 0: the + bonuses move */
@@ -319,6 +409,24 @@ typedef enum PeNewGameKind {
     PE_NEW_GAME_EX = 2,        /* the EX Game, from a Clear Data save */
     PE_NEW_GAME_TUTORIAL = 3,  /* MenuCard_RunListScreen result 3 */
 } PeNewGameKind;
+
+typedef struct PeHookEnemyField {
+    struct FieldActor *actor;
+    int code;  /* field code, 0x28+ (battle/context.c) */
+    int value;
+} PeHookEnemyField;
+
+typedef struct PeHookEnemyPower {
+    struct FieldActor *actor;
+    int power;
+} PeHookEnemyPower;
+
+typedef enum PeTitleRequest {
+    PE_TITLE_STAY = 0,
+    PE_TITLE_CONTINUE = 1,
+    PE_TITLE_START_IMPORTED = 2,
+    PE_TITLE_LOAD_RE2 = 3
+} PeTitleRequest;
 
 typedef struct PeHookNewGame {
     int kind; /* PeNewGameKind */
@@ -369,6 +477,17 @@ typedef struct PeHookItemActions {
     int list_id, slot;            /* g_MenuActiveItemList (0 = Aya's bag), g_MenuActiveItemSlot */
 } PeHookItemActions;
 
+typedef struct PeHookItemActionRow {
+    struct MenuWidgetNode *list;
+    int row;
+} PeHookItemActionRow;
+
+typedef struct PeHookQuickSendStack {
+    int from_mode, from_index, vacancy;
+    int amount; /* zero queries, positive commits exactly that many */
+    int count, capacity, moved;
+} PeHookQuickSendStack;
+
 /* Removing the item on slot `index` of the active list (g_InvItemPtr). A handler that keeps the
  * slot (it took one copy off a stack) sets result to the item id it gave and returns nonzero. */
 typedef struct PeHookItemRemove {
@@ -395,6 +514,18 @@ typedef struct PeHookMainMenuIcon {
     int action;  /* 0-8 the game's rows; 9 = a row past the last one */
     int sprite;  /* action + 0x56; may be changed; -1: the handler drew the icon itself */
 } PeHookMainMenuIcon;
+
+typedef struct PeHookTitleUi {
+    int stage;            /* 0 = before PE intro FMV, 1 = before list input, 2 = RGB24 draw before VSync */
+    int title_mode;       /* 1 on title screen, 0 on in-game save/load */
+    int menu_ready;       /* 1 when PE's top-level [parasite eve] menu rows are interactive */
+    int page;             /* stage 2: g_MemcardScreenPage (0 -> disp y=240, 1 -> disp y=0) */
+    unsigned pad;         /* stage 1: Draw_RemapStatusFlags() */
+    int suppress_native;  /* out (stage 1): nonzero skips MenuCard_HandleListInput() */
+    int reset_timer;      /* out (stage 1): nonzero holds g_MemcardScreenTimer = 0 */
+    int skip_intro_video; /* out (stage 0): nonzero skips PE's opening FMV */
+    int skip_redraw;      /* out (stage 1): nonzero skips MenuCard_RedrawImageNodes() while RE owns screen */
+} PeHookTitleUi;
 
 #ifdef PE_MODS
 #include <stddef.h>

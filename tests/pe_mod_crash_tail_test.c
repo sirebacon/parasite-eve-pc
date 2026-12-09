@@ -52,6 +52,7 @@ const PeMod *const g_pe_mods[] = {&test_mod, NULL};
 void pe_main_menu_init(void) {}
 void pe_equip_sync_init(void) {}
 void pe_present_install(void) {}
+void pe_preview_gpu_install(void) {}
 void pe_menu_begin(const char *page) { (void)page; }
 void pe_menu_load_settings(void) {}
 void pe_menu_alias_setting(const char *key, const char *legacy) { (void)key; (void)legacy; }
@@ -142,3 +143,8 @@ int main(void) {
     printf("room snapshot save tail: ok\n");
     return 0;
 }
+
+/* Native floor persistence has a separate fixture; this host fixture has no game. */
+void pe_chrysler_save_install(void) {}
+int pe_chrysler_save_capture(void) { return 0; }
+void pe_chrysler_save_restore(void) {}

@@ -9,7 +9,7 @@
 #include <string.h>
 #include <SDL3/SDL.h>
 
-#include "pe_mod_host.h"
+#include "pe_mod_core.h"
 #include "pe_mod_menu.h"
 
 enum { PE_MAX_ROWS = 512, PE_MAX_TICKS = 64, PE_MAX_SAVED = 1024 };
@@ -30,7 +30,8 @@ static int s_saved_count;
 /* ---- settings file ---- */
 
 static void pe_row_key(const PeMenuRow *row, char *out, size_t size) {
-    snprintf(out, size, "%s/%s", row->page, row->label);
+    if (row->key) snprintf(out, size, "%s", row->key);
+    else snprintf(out, size, "%s/%s", row->page, row->label);
 }
 
 static PeSaved *pe_saved_find(const char *key) {
@@ -65,7 +66,7 @@ void pe_menu_alias_setting(const char *key, const char *legacy) {
 }
 
 static int pe_row_saved(const PeMenuRow *row) {
-    return row->kind == PE_ROW_TOGGLE || row->kind == PE_ROW_CHOICE || row->kind == PE_ROW_INT;
+    return row->kind == PE_ROW_TOGGLE || row->kind == PE_ROW_CHOICE || row->kind == PE_ROW_INT || row->kind == PE_ROW_DIGITS;
 }
 
 static struct {char key[192];int *value;} s_bound[32];
@@ -153,7 +154,11 @@ static void pe_row_restore(PeMenuRow *row) {
     char key[192];
     PeSaved *saved;
     pe_row_key(row, key, sizeof(key));
-    if (!(saved = pe_saved_find(key))) return;
+    if (!(saved = pe_saved_find(key)) && row->key) {          /* saved before it had a key */
+        snprintf(key, sizeof(key), "%s/%s", row->page, row->label);
+        saved = pe_saved_find(key);
+    }
+    if (!saved) return;
     if (row->kind == PE_ROW_TOGGLE) *row->value = saved->value != 0;
     else if (saved->value >= row->minimum && saved->value <= row->maximum) *row->value = saved->value;
 }
@@ -162,6 +167,17 @@ int pe_menu_register_toggle(const char *sub, const char *label, const char *desc
                             int *flag, PeMenuPerFrame per_frame) {
     PeMenuRow *row;
     if (!flag || !(row = pe_row_new(PE_ROW_TOGGLE, sub, label, description))) return -1;
+    row->value = flag;
+    row->maximum = 1;
+    pe_row_restore(row);
+    return per_frame ? pe_menu_register_tick(per_frame) : 0;
+}
+
+int pe_menu_register_toggle_key(const char *sub, const char *key, const char *label, const char *description,
+                                int *flag, PeMenuPerFrame per_frame) {
+    PeMenuRow *row;
+    if (!flag || !key || !*key || !(row = pe_row_new(PE_ROW_TOGGLE, sub, label, description))) return -1;
+    row->key = key;
     row->value = flag;
     row->maximum = 1;
     pe_row_restore(row);
@@ -279,6 +295,46 @@ int pe_menu_register_info(const char *sub, const char *label, const char *descri
     return 0;
 }
 
+int pe_menu_register_digits(const char *sub, const char *label, const char *description, int *value, unsigned digits) {
+    PeMenuRow *row;
+    int top = 1;
+    unsigned i;
+    if (!value || digits < 1 || digits > 9 || !(row = pe_row_new(PE_ROW_DIGITS, sub, label, description))) return -1;
+    for (i = 0; i < digits; ++i) top *= 10;
+    row->value = value;
+    row->count = digits;
+    row->maximum = top - 1;
+    pe_row_restore(row);
+    if (*value < 0 || *value > row->maximum) *value = 0;
+    return 0;
+}
+
+int pe_menu_row_copy(PeMenuRow *row) {
+    char text[16];
+    if (row->kind != PE_ROW_DIGITS) return 0;
+    pe_menu_row_value_text(row, text, sizeof text);
+    if (SDL_SetClipboardText(text)) return 1;
+    pe_mod_log(NULL, "copy %s/%s failed: %s", row->page, row->label, SDL_GetError());
+    return 0;
+}
+
+int pe_menu_row_paste(PeMenuRow *row) {
+    char *text;
+    const char *p;
+    int value = 0;
+    unsigned n = 0;
+    if (row->kind != PE_ROW_DIGITS || !(text = SDL_GetClipboardText())) return 0;
+    for (p = text; *p; ++p)
+        if (*p >= '0' && *p <= '9') {
+            if (++n > row->count) break;
+            value = value * 10 + (*p - '0');
+        }
+    SDL_free(text);
+    if (n != row->count) return 0;
+    *row->value = value;
+    return 1;
+}
+
 /* ---- page metadata ---- */
 enum { PE_MAX_PAGES = 64 };
 static PeMenuPageInfo s_pages[PE_MAX_PAGES];
@@ -320,7 +376,7 @@ const PeMenuPageInfo *pe_menu_page_info(const char *path) {
 }
 
 int pe_menu_row_adjustable(const PeMenuRow *row) {
-    return row->kind != PE_ROW_ACTION && row->kind != PE_ROW_INFO;
+    return row->kind != PE_ROW_ACTION && row->kind != PE_ROW_INFO && row->kind != PE_ROW_DIGITS;   /* digits: Enter edits */
 }
 
 static const char *s_tick_mod[PE_MAX_TICKS];   /* each tick's mod: inactive mods' are skipped */
@@ -340,7 +396,8 @@ static int pe_menu_tick(void *ctx, void *user) {
 
 int pe_menu_register_tick(PeMenuPerFrame fn) {
     if (!fn || s_tick_count >= PE_MAX_TICKS) return -1;
-    if (s_tick_count == 0) pe_hook_add(PE_HOOK_FRAME, pe_menu_tick, NULL, PE_PRIORITY_NORMAL, "menu");
+    if (s_tick_count == 0 && pe_mod_backend()->frame_hook >= 0)
+        pe_hook_add(pe_mod_backend()->frame_hook, pe_menu_tick, NULL, PE_PRIORITY_NORMAL, "menu");
     s_tick_mod[s_tick_count] = pe_mod_current();
     s_ticks[s_tick_count++] = fn;
     return 0;
@@ -403,6 +460,9 @@ void pe_menu_row_value_text(PeMenuRow *row, char *out, unsigned size) {
         out[0] = '\0';
         row->text_fn(out, size);
         break;
+    case PE_ROW_DIGITS:
+        snprintf(out, size, "%0*d", (int)row->count, *row->value);
+        break;
     }
     pe_mod_call_end();
 }
@@ -440,6 +500,7 @@ void pe_menu_row_step(PeMenuRow *row, int direction) {
         break;
     case PE_ROW_ACTION:
     case PE_ROW_INFO:
+    case PE_ROW_DIGITS:
         break;
     }
     pe_mod_call_end();

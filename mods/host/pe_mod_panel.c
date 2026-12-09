@@ -21,6 +21,7 @@
 #include "pe_mod_host.h"
 #include "pe_translate.h"
 #include "pe_mod_menu.h"
+#include "pe_mod_panel_core.h"
 #include "ui/pe_ui.h"
 #include "ui/pe_utf8.h"
 
@@ -29,132 +30,22 @@ void pe_toast_install(void);
 
 /* ---- layout, in design units scaled with the window ---- */
 enum {
-    PANEL_W = 700, PANEL_PAD = 30, HEADER_H = 100, ROW_H = 42, VISIBLE_ROWS = 12, FOOTER_H = 100,
-    VALUE_W = 300, REFERENCE_H = 820, MAX_ENTRIES = 256, MAX_REMEMBERED = 48,
+    PANEL_W = 700, PANEL_PAD = 30, HEADER_H = 100, ROW_H = 42,
+    VISIBLE_ROWS = PE_PANEL_VISIBLE_ROWS, FOOTER_H = 100,
+    VALUE_W = 300, REFERENCE_H = 820, MAX_ENTRIES = PE_PANEL_MAX_ENTRIES,
 };
 
-/* ---- page model ---- */
-typedef struct {
-    int row;          /* >= 0: a registry row; -1: a link to a sub-page */
-    char page[96];    /* link: its full path */
-    int name_at;      /* link: where its last segment starts in page */
-    int order;        /* link: sort key */
-} Entry;
-
-static struct {
-    int open, dirty;
-    char path[96];    /* current page, "" = the list of mods */
-    int cursor, scroll;
-    Entry entries[MAX_ENTRIES];
-    int count;
-} s_panel;
-
-static struct { char path[96]; int cursor; } s_remembered[MAX_REMEMBERED];
+typedef PePanelEntry Entry;
+static PePanelModel s_panel = {.edit = {-1, 0, {0}}, .flash = {-1, NULL}};
 static PeSurface s_surface;
 static float s_scale;
 static int s_origin_x, s_origin_y, s_shown_w, s_shown_h; /* where the window is shown, in pixels */
 static PsyzOverlayEventFilter_SDL3 s_prev_filter;
 
-static int pe_link_index(const char *page) {
-    int i;
-    for (i = 0; i < s_panel.count; ++i)
-        if (s_panel.entries[i].row < 0 && strcmp(s_panel.entries[i].page, page) == 0) return i;
-    return -1;
-}
-
-static void pe_build_entries(void) {
-    const size_t plen = strlen(s_panel.path);
-    int i, rows = 0, links, a, b;
-    s_panel.count = 0;
-    /* Rows of this page first, in registration order. */
-    for (i = 0; i < pe_menu_row_count() && s_panel.count < MAX_ENTRIES; ++i)
-        if (strcmp(pe_menu_row(i)->page, s_panel.path) == 0) {
-            Entry *e = &s_panel.entries[s_panel.count++];
-            memset(e, 0, sizeof *e);
-            e->row = i;
-            ++rows;
-        }
-    /* Then a link per sub-page that has rows somewhere below it. */
-    for (i = 0; i < pe_menu_row_count() && s_panel.count < MAX_ENTRIES; ++i) {
-        const char *page = pe_menu_row(i)->page, *rest;
-        const PeMenuPageInfo *info;
-        Entry *e;
-        if (plen == 0) rest = page;
-        else if (strncmp(page, s_panel.path, plen) == 0 && page[plen] == '/') rest = page + plen + 1;
-        else continue;
-        e = &s_panel.entries[s_panel.count];
-        memset(e, 0, sizeof *e);
-        e->row = -1;
-        snprintf(e->page, sizeof e->page, "%.*s", (int)(rest - page + strcspn(rest, "/")), page);
-        if (pe_link_index(e->page) >= 0) continue;
-        e->name_at = (int)(rest - page);
-        info = pe_menu_page_info(e->page);
-        e->order = info ? info->order : 1000 + s_panel.count;
-        s_panel.count++;
-    }
-    /* Links by order (stable insertion sort). */
-    links = s_panel.count - rows;
-    for (a = rows + 1; a < rows + links; ++a) {
-        Entry tmp = s_panel.entries[a];
-        for (b = a; b > rows && s_panel.entries[b - 1].order > tmp.order; --b) s_panel.entries[b] = s_panel.entries[b - 1];
-        s_panel.entries[b] = tmp;
-    }
-}
-
-static int *pe_remembered_cursor(const char *path) {
-    int i, free_at = -1;
-    for (i = 0; i < MAX_REMEMBERED; ++i) {
-        if (s_remembered[i].path[0] && strcmp(s_remembered[i].path, path) == 0) return &s_remembered[i].cursor;
-        if (!s_remembered[i].path[0] && free_at < 0) free_at = i;
-    }
-    if (free_at < 0) free_at = 0;
-    snprintf(s_remembered[free_at].path, sizeof s_remembered[0].path, "%s", path);
-    s_remembered[free_at].cursor = 0;
-    return &s_remembered[free_at].cursor;
-}
-
-static void pe_clamp_cursor(void) {
-    if (s_panel.cursor >= s_panel.count) s_panel.cursor = s_panel.count ? s_panel.count - 1 : 0;
-    if (s_panel.cursor < 0) s_panel.cursor = 0;
-    if (s_panel.cursor < s_panel.scroll) s_panel.scroll = s_panel.cursor;
-    if (s_panel.cursor >= s_panel.scroll + VISIBLE_ROWS) s_panel.scroll = s_panel.cursor - VISIBLE_ROWS + 1;
-}
-
-static void pe_go(const char *path, int cursor) {
-    *pe_remembered_cursor(s_panel.path) = s_panel.cursor;
-    snprintf(s_panel.path, sizeof s_panel.path, "%s", path);
-    pe_build_entries();
-    s_panel.cursor = cursor >= 0 ? cursor : *pe_remembered_cursor(s_panel.path);
-    s_panel.scroll = 0;
-    pe_clamp_cursor();
-}
-
-/* The page to open on: the last one, else the list of mods (always shown, even with one). */
-static void pe_open_page(void) {
-    pe_build_entries();
-    if (s_panel.path[0] && s_panel.count) { pe_clamp_cursor(); return; }
-    pe_go("", -1);
-}
-
-static int pe_at_top(void) { return !s_panel.path[0]; }   /* the list of mods */
-
-static void pe_go_up(void) {
-    char parent[96], came_from[96], *slash;
-    int at;
-    snprintf(came_from, sizeof came_from, "%s", s_panel.path);
-    snprintf(parent, sizeof parent, "%s", came_from);
-    slash = strrchr(parent, '/');
-    if (slash) *slash = '\0';
-    else parent[0] = '\0';
-    pe_go(parent, -1);
-    if ((at = pe_link_index(came_from)) >= 0) { s_panel.cursor = at; pe_clamp_cursor(); }
-}
+static const char *pe_panel_tr(const char *text) { return pe_l10n_ui(text); }
 
 /* ---- paint ---- */
-static int pe_visible_rows(void) {
-    const int n = s_panel.count < VISIBLE_ROWS ? s_panel.count : VISIBLE_ROWS;
-    return n > 0 ? n : 1;
-}
+static int pe_visible_rows(void) { return pe_panel_visible_rows(&s_panel); }
 
 /* Every page wears the refined look (pe_paint): a dark window, a framed help box. */
 static int pe_design_h(void) { return HEADER_H + pe_visible_rows() * ROW_H + FOOTER_H; }
@@ -169,59 +60,17 @@ static float pe_layout_scale(int win_w, int win_h, int design_h) {
     return floorf(scale * 8.0f) / 8.0f;
 }
 
-static const Entry *pe_selected(void) {
-    return s_panel.count ? &s_panel.entries[s_panel.cursor] : NULL;
-}
-
-/* Does page `page` (or a page below it) have a row of an active mod? */
-static int pe_page_active(const char *page) {
-    const size_t n = strlen(page);
-    int i;
-    for (i = 0; i < pe_menu_row_count(); ++i) {
-        const PeMenuRow *row = pe_menu_row(i);
-        if (strncmp(row->page, page, n) == 0 && (row->page[n] == '\0' || row->page[n] == '/') && pe_menu_row_active(row))
-            return 1;
-    }
-    return 0;
-}
-
-#define PE_OFF_NOTE "Off: turn it on in Manage mods, then restart. "
-
 static const char *pe_help_text(void) {
-    pe_mod_manage_refresh();
     static char text[320];
-    const Entry *e = pe_selected();
-    const PeMenuPageInfo *info;
-    const char *description;
-    int off;
-    if (!e) return pe_l10n_ui("Nothing here yet.");
-    if (e->row >= 0) {
-        description = pe_menu_row(e->row)->description;
-        off = !pe_menu_row_active(pe_menu_row(e->row));
-    } else {
-        info = pe_menu_page_info(e->page);
-        description = info && info->description ? info->description : "Open this page.";
-        off = !pe_page_active(e->page);
-    }
-    if (!off) return description;
-    description = pe_l10n_ui(description);
-    snprintf(text, sizeof text, "%s%s", PE_OFF_NOTE, description);   /* browse and set up, nothing runs */
-    return text;
+    return pe_panel_help_text(&s_panel, pe_panel_tr, text, sizeof text);
 }
 
 static const char *pe_key_hints(void) {
 #ifdef PE_PS5_PLUGINS
     return "D-pad select/change   Cross open   Circle back   L1+R1+Touchpad close";
 #endif
-    const Entry *e = pe_selected();
-    const char *back = pe_at_top() ? "Esc close" : "Esc back";
     static char hints[128];
-    const char *action = "";
-    if (e && e->row < 0) action = "Enter open";
-    else if (e && pe_menu_row(e->row)->kind == PE_ROW_ACTION) action = "Enter run";
-    else if (e && pe_menu_row_adjustable(pe_menu_row(e->row))) action = "Left/Right change";
-    snprintf(hints, sizeof hints, pe_l10n_ui("Up/Down select   %s%s%s   F1 close"), action, *action ? "   " : "", back);
-    return hints;
+    return pe_panel_key_hints(&s_panel, pe_panel_tr, hints, sizeof hints);
 }
 
 /* ---- the refined look: deep navy window, silver double frame, red ---- */
@@ -233,7 +82,48 @@ static const PeColor pe_look_dim = {0.55f, 0.62f, 0.74f, 1.0f};
 
 /* Whole pixels, so stacked strips meet without seams. */
 static void pe_px_rect(int x, int y, int w, int h, PeColor c) {
-    if (w > 0 && h > 0) pe_ui_fill_round_rect(&s_surface, (float)x, (float)y, (float)w, (float)h, 0, c);
+    pe_ui_fill_rect(&s_surface, x, y, w, h, c);
+}
+
+/* Two sheets, the back one peeking out top-right: a copy icon `h` tall whose left edge is x, centred on y. */
+static void pe_copy_icon(float x, float y, float h, PeColor c) {
+    const float k = h / 16.0f, t = 1.6f * k, w = 10 * k, sh = 13 * k, off = 3 * k;
+    const float fx = x, fy = y - h * 0.5f + off;                 /* front sheet */
+    pe_ui_fill_round_rect(&s_surface, fx, fy, w, t, t * 0.5f, c);
+    pe_ui_fill_round_rect(&s_surface, fx, fy + sh - t, w, t, t * 0.5f, c);
+    pe_ui_fill_round_rect(&s_surface, fx, fy, t, sh, t * 0.5f, c);
+    pe_ui_fill_round_rect(&s_surface, fx + w - t, fy, t, sh, t * 0.5f, c);
+    pe_ui_fill_round_rect(&s_surface, fx + off, fy - off, w, t, t * 0.5f, c);           /* back: top and right */
+    pe_ui_fill_round_rect(&s_surface, fx + off + w - t, fy - off, t, sh, t * 0.5f, c);
+}
+
+/* A digits row's value: a box per digit (the one being typed in lit up), the copy icon after them,
+ * and COPIED / PASTED beside it just after. `on`: the accent; `ink`: digits; `rim`: the boxes' frames. */
+enum { DIGIT_W = 22, DIGIT_H = 28, DIGIT_GAP = 4 };
+static void pe_paint_digits(int index, const PeMenuRow *row, float cx, float mid, float base, int selected, PeColor on,
+                            PeColor ink, PeColor rim) {
+    const float s = s_scale, total = (row->count * DIGIT_W + (row->count - 1) * DIGIT_GAP) * s;
+    const int editing = s_panel.edit.row == index;
+    char value[16], one[2] = {0, 0};
+    float x = cx - 14 * s - total * 0.5f;
+    unsigned i;
+    snprintf(value, sizeof value, "%0*d", (int)row->count, *row->value);
+    for (i = 0; i < row->count; ++i, x += (DIGIT_W + DIGIT_GAP) * s) {
+        const int lit = editing && (int)i == s_panel.edit.pos;
+        const float y = mid - DIGIT_H * 0.5f * s;
+        one[0] = editing ? (char)('0' + s_panel.edit.digit[i]) : value[i];
+        pe_ui_fill_round_rect(&s_surface, x, y, DIGIT_W * s, DIGIT_H * s, 3 * s,
+                              lit ? on : pe_ui_alpha(rim, editing || selected ? 0.55f : 0.30f));
+        pe_ui_fill_round_rect(&s_surface, x + 1, y + 1, DIGIT_W * s - 2, DIGIT_H * s - 2, 3 * s - 1,
+                              lit ? (PeColor){on.r * 0.40f, on.g * 0.40f, on.b * 0.40f, 0.95f} : (PeColor){0.02f, 0.03f, 0.06f, 0.95f});
+        pe_ui_draw_text(&s_surface, x + DIGIT_W * 0.5f * s, base, 17 * s, one, lit ? (PeColor){1, 1, 1, 1} : ink,
+                        PE_ALIGN_CENTRE);
+        if (lit) pe_ui_fill_round_rect(&s_surface, x + 4 * s, y + DIGIT_H * s + 3 * s, (DIGIT_W - 8) * s, 2 * s, 1 * s, on);
+    }
+    x += (12 - DIGIT_GAP) * s;
+    pe_copy_icon(x, mid, 21 * s, selected && !editing ? on : pe_ui_alpha(rim, 0.9f));
+    if (s_panel.flash.row == index && s_panel.flash.text)
+        pe_ui_draw_text(&s_surface, x + 24 * s, base - 1 * s, 12 * s, s_panel.flash.text, on, PE_ALIGN_LEFT);
 }
 
 static PeColor pe_mix(PeColor a, PeColor b, float t) {
@@ -412,7 +302,7 @@ static void pe_paint_row_ground(int slot, int selected) {
 static void pe_paint_row_pe(const Entry *e, int slot, int selected) {
     const float s = s_scale, top = (HEADER_H + slot * ROW_H) * s, mid = top + ROW_H * 0.5f * s, base = mid + 6 * s;
     const float label_x = (PANEL_PAD + 16) * s, value_x = (PANEL_W - PANEL_PAD - VALUE_W * 0.5f) * s;
-    const int off = e->row >= 0 ? !pe_menu_row_active(pe_menu_row(e->row)) : !pe_page_active(e->page);
+    const int off = e->row >= 0 ? !pe_menu_row_active(pe_menu_row(e->row)) : !pe_panel_page_active(e->page);
     const PeColor label = pe_ui_alpha(pe_look_text, (selected ? 1.0f : 0.78f) * (off ? 0.55f : 1.0f));
     char value[512];
     pe_paint_row_ground(slot, selected);
@@ -427,6 +317,10 @@ static void pe_paint_row_pe(const Entry *e, int slot, int selected) {
         if (row->kind == PE_ROW_ACTION) {
             if (selected) pe_spaced(value_x, base - 1 * s, 12 * s, 2.5f * s, off ? "OFF" : "PRESS ENTER",
                                     off ? pe_look_dim : pe_look_red, PE_ALIGN_CENTRE);
+            return;
+        }
+        if (row->kind == PE_ROW_DIGITS) {
+            pe_paint_digits(e->row, row, value_x, mid, base, selected, pe_look_red, pe_look_text, pe_look_silver);
             return;
         }
         pe_menu_row_value_text(row, value, sizeof value);
@@ -467,7 +361,7 @@ static void pe_paint_window(int w, int h) {
     pe_frame(0, 0, w, h, pe_ui_alpha(pe_look_silver, 0.50f));
     pe_frame((int)(5 * s), (int)(5 * s), w - 2 * (int)(5 * s), h - 2 * (int)(5 * s), pe_ui_alpha(pe_look_silver, 0.13f));
     pe_corners(0, 0, w, h, (int)(22 * s), (int)(2 * s) > 1 ? (int)(2 * s) : 2, pe_ui_alpha(pe_look_silver, 0.95f));
-    pe_spaced(PANEL_PAD * s, 32 * s, 11 * s, 4 * s, "PARASITE EVE", pe_look_red, PE_ALIGN_LEFT);
+    pe_spaced(PANEL_PAD * s, 32 * s, 11 * s, 4 * s, pe_panel_host_title(), pe_look_red, PE_ALIGN_LEFT);
 }
 
 /* The red rule fading out under the header. */
@@ -533,7 +427,7 @@ static void pe_paint(int w, int h) {
                      pe_ui_alpha(pe_look_steel, 0.8f));
         }
     }
-    if (s_panel.path[0] && !pe_page_active(s_panel.path))
+    if (s_panel.path[0] && !pe_panel_page_active(s_panel.path))
         pe_spaced((PANEL_W - PANEL_PAD) * s, sub ? 46 * s : 66 * s, 11 * s, 3 * s, "MOD OFF", pe_look_dim, PE_ALIGN_RIGHT);
     pe_paint_rule();
     if (!s_panel.count)
@@ -607,39 +501,51 @@ static int pe_mouse_slot(float x, float y, int visible) {
     return (int)((y - HEADER_H) / ROW_H);
 }
 
-static void pe_move(int delta) {
-    if (!s_panel.count) return;
-    s_panel.cursor = (s_panel.cursor + delta + s_panel.count) % s_panel.count;
-    pe_clamp_cursor();
-}
-
-static void pe_page_move(int delta) {
-    if (!s_panel.count) return;
-    s_panel.cursor += delta;
-    if (s_panel.cursor < 0) s_panel.cursor = 0;
-    pe_clamp_cursor();
-}
-
-static void pe_back(void) {
-    if (pe_at_top()) s_panel.open = 0;
-    else pe_go_up();
-}
-
-static void pe_accept(void) {
-    const Entry *e = pe_selected();
-    char page[96];
-    if (!e) return;
-    if (e->row >= 0) {
-        pe_menu_row_accept(pe_menu_row(e->row));
-        return;
+/* Keys while a digits row is being typed in; 1 if the key was the editor's. */
+static int pe_edit_event(const SDL_Event *ev) {
+    int typed = -1;
+    if (ev->type == SDL_EVENT_KEY_DOWN) {
+        const SDL_Scancode k = ev->key.scancode;
+        if (k >= SDL_SCANCODE_1 && k <= SDL_SCANCODE_9) typed = (int)(k - SDL_SCANCODE_1) + 1;
+        else if (k >= SDL_SCANCODE_KP_1 && k <= SDL_SCANCODE_KP_9) typed = (int)(k - SDL_SCANCODE_KP_1) + 1;
+        else if (k == SDL_SCANCODE_0 || k == SDL_SCANCODE_KP_0) typed = 0;
+        if (typed >= 0) {
+            pe_panel_edit_type(&s_panel, typed);
+            return 1;
+        }
+        switch (k) {
+        case SDL_SCANCODE_LEFT: case SDL_SCANCODE_BACKSPACE: pe_panel_edit_move(&s_panel, -1); return 1;
+        case SDL_SCANCODE_RIGHT: pe_panel_edit_move(&s_panel, 1); return 1;
+        case SDL_SCANCODE_UP: pe_panel_edit_bump(&s_panel, 1); return 1;
+        case SDL_SCANCODE_DOWN: pe_panel_edit_bump(&s_panel, -1); return 1;
+        case SDL_SCANCODE_HOME: pe_panel_edit_edge(&s_panel, 0); return 1;
+        case SDL_SCANCODE_END: pe_panel_edit_edge(&s_panel, 1); return 1;
+        case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: case SDL_SCANCODE_SPACE:
+            if (!ev->key.repeat) pe_panel_edit_done(&s_panel, 1);
+            return 1;
+        case SDL_SCANCODE_ESCAPE: if (!ev->key.repeat) pe_panel_edit_done(&s_panel, 0); return 1;
+        case SDL_SCANCODE_V:
+            if (ev->key.mod & SDL_KMOD_CTRL) { pe_panel_edit_done(&s_panel, 0); pe_panel_clipboard(&s_panel, 1); }
+            return 1;
+        case SDL_SCANCODE_F1: pe_panel_edit_done(&s_panel, 0); return 0;   /* the panel closes as usual */
+        default: return 1;                                 /* nothing else reaches the list meanwhile */
+        }
     }
-    snprintf(page, sizeof page, "%s", e->page);
-    pe_go(page, -1);
-}
-
-static void pe_step(int direction) {
-    const Entry *e = pe_selected();
-    if (e && e->row >= 0) pe_menu_row_step(pe_menu_row(e->row), direction);
+    if (ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        switch (ev->gbutton.button) {
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: pe_panel_edit_move(&s_panel, -1); return 1;
+        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: pe_panel_edit_move(&s_panel, 1); return 1;
+        case SDL_GAMEPAD_BUTTON_DPAD_UP: pe_panel_edit_bump(&s_panel, 1); return 1;
+        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: pe_panel_edit_bump(&s_panel, -1); return 1;
+        case SDL_GAMEPAD_BUTTON_SOUTH: pe_panel_edit_done(&s_panel, 1); return 1;
+        case SDL_GAMEPAD_BUTTON_EAST: pe_panel_edit_done(&s_panel, 0); return 1;
+        case SDL_GAMEPAD_BUTTON_GUIDE: pe_panel_edit_done(&s_panel, 0); return 0;
+        default: return 1;
+        }
+    }
+    /* Keep pointer navigation on the edited row until accepted or cancelled. */
+    return ev->type == SDL_EVENT_MOUSE_MOTION || ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+           ev->type == SDL_EVENT_MOUSE_WHEEL;
 }
 
 static int s_open_key, s_open_button = -1, s_open_trigger_held;
@@ -673,6 +579,22 @@ static void pe_panel_event(const SDL_Event *ev) {
         SDL_PushEvent((SDL_Event *)ev);
         return;
     }
+    if (ev->type == SDL_EVENT_KEY_DOWN || ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) s_panel.flash.row = -1;
+    if (s_panel.edit.row >= 0 && pe_edit_event(ev)) {
+        s_panel.dirty = 1;
+        return;
+    }
+    if (ev->type == SDL_EVENT_KEY_DOWN && !ev->key.repeat &&
+        (ev->key.scancode == SDL_SCANCODE_C || (ev->key.scancode == SDL_SCANCODE_V && (ev->key.mod & SDL_KMOD_CTRL))) &&
+        pe_panel_clipboard(&s_panel, ev->key.scancode == SDL_SCANCODE_V)) {
+        s_panel.dirty = 1;
+        return;
+    }
+    if (ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && ev->gbutton.button == SDL_GAMEPAD_BUTTON_WEST &&
+        pe_panel_clipboard(&s_panel, 0)) {
+        s_panel.dirty = 1;
+        return;
+    }
     if (ev->type == SDL_EVENT_MOUSE_MOTION || ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
         /* Pointing selects a row; a click opens a page or takes the row (on a value's field, its
          * left half steps it down, its right half up); right click goes back; a click outside the
@@ -681,7 +603,7 @@ static void pe_panel_event(const SDL_Event *ev) {
         int slot, at;
         if (!pe_mouse_point(ev, &x, &y)) return;
         if (ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev->button.button == SDL_BUTTON_RIGHT) {
-            pe_back();
+            pe_panel_back(&s_panel);
         } else {
             slot = pe_mouse_slot(x, y, pe_visible_rows());
             at = slot >= 0 ? s_panel.scroll + slot : -1;
@@ -700,9 +622,9 @@ static void pe_panel_event(const SDL_Event *ev) {
                 const float value_x = PANEL_W - PANEL_PAD - VALUE_W * 0.5f;
                 if (row && row->kind != PE_ROW_ACTION && row->kind != PE_ROW_INFO &&
                     x >= value_x - VALUE_W * 0.5f + 6) {
-                    pe_step(x < value_x ? -1 : 1);
+                    pe_panel_step(&s_panel, x < value_x ? -1 : 1);
                 } else {
-                    pe_accept();
+                    pe_panel_accept(&s_panel);
                 }
             } else {
                 return;
@@ -711,64 +633,46 @@ static void pe_panel_event(const SDL_Event *ev) {
     } else if (ev->type == SDL_EVENT_MOUSE_WHEEL) {
         float step = ev->wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -ev->wheel.y : ev->wheel.y;
         if (step == 0.0f) return;
-        pe_move(step > 0.0f ? -1 : 1);
+        pe_panel_move(&s_panel, step > 0.0f ? -1 : 1);
     } else if (ev->type == SDL_EVENT_KEY_DOWN) {
         switch (ev->key.scancode) {
         case SDL_SCANCODE_F1: s_panel.open = 0; break;
         case SDL_SCANCODE_ESCAPE:
-        case SDL_SCANCODE_BACKSPACE: if (!ev->key.repeat) pe_back(); break;
-        case SDL_SCANCODE_UP: case SDL_SCANCODE_KP_8: pe_move(-1); break;
-        case SDL_SCANCODE_DOWN: case SDL_SCANCODE_KP_2: pe_move(1); break;
-        case SDL_SCANCODE_PAGEUP: pe_page_move(-VISIBLE_ROWS); break;
-        case SDL_SCANCODE_PAGEDOWN: pe_page_move(VISIBLE_ROWS); break;
-        case SDL_SCANCODE_HOME: s_panel.cursor = 0; pe_clamp_cursor(); break;
-        case SDL_SCANCODE_END: s_panel.cursor = s_panel.count - 1; pe_clamp_cursor(); break;
-        case SDL_SCANCODE_LEFT: case SDL_SCANCODE_KP_4: pe_step(-1); break;
-        case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_KP_6: pe_step(1); break;
+        case SDL_SCANCODE_BACKSPACE: if (!ev->key.repeat) pe_panel_back(&s_panel); break;
+        case SDL_SCANCODE_UP: case SDL_SCANCODE_KP_8: pe_panel_move(&s_panel, -1); break;
+        case SDL_SCANCODE_DOWN: case SDL_SCANCODE_KP_2: pe_panel_move(&s_panel, 1); break;
+        case SDL_SCANCODE_PAGEUP: pe_panel_page_move(&s_panel, -VISIBLE_ROWS); break;
+        case SDL_SCANCODE_PAGEDOWN: pe_panel_page_move(&s_panel, VISIBLE_ROWS); break;
+        case SDL_SCANCODE_HOME: s_panel.cursor = 0; pe_panel_clamp_cursor(&s_panel); break;
+        case SDL_SCANCODE_END: s_panel.cursor = s_panel.count - 1; pe_panel_clamp_cursor(&s_panel); break;
+        case SDL_SCANCODE_LEFT: case SDL_SCANCODE_KP_4: pe_panel_step(&s_panel, -1); break;
+        case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_KP_6: pe_panel_step(&s_panel, 1); break;
         case SDL_SCANCODE_RETURN:
         case SDL_SCANCODE_KP_ENTER:
-        case SDL_SCANCODE_SPACE: if (!ev->key.repeat) pe_accept(); break;
+        case SDL_SCANCODE_SPACE: if (!ev->key.repeat) pe_panel_accept(&s_panel); break;
         default: return;
         }
     } else if (ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
         switch (ev->gbutton.button) {
-        case SDL_GAMEPAD_BUTTON_DPAD_UP: pe_move(-1); break;
-        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: pe_move(1); break;
-        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: pe_step(-1); break;
-        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: pe_step(1); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_UP: pe_panel_move(&s_panel, -1); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_DOWN: pe_panel_move(&s_panel, 1); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_LEFT: pe_panel_step(&s_panel, -1); break;
+        case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: pe_panel_step(&s_panel, 1); break;
 #ifndef PE_PS5_PLUGINS
-        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: pe_page_move(-VISIBLE_ROWS); break;
-        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: pe_page_move(VISIBLE_ROWS); break;
+        case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: pe_panel_page_move(&s_panel, -VISIBLE_ROWS); break;
+        case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: pe_panel_page_move(&s_panel, VISIBLE_ROWS); break;
 #endif
-        case SDL_GAMEPAD_BUTTON_SOUTH: pe_accept(); break;
-        case SDL_GAMEPAD_BUTTON_EAST: pe_back(); break;
+        case SDL_GAMEPAD_BUTTON_SOUTH: pe_panel_accept(&s_panel); break;
+        case SDL_GAMEPAD_BUTTON_EAST: pe_panel_back(&s_panel); break;
         case SDL_GAMEPAD_BUTTON_GUIDE: s_panel.open = 0; break;
         default: return;
         }
     } else {
         return;
     }
-    pe_build_entries();      /* an action may add or remove rows (e.g. a dynamic list) */
-    pe_clamp_cursor();
+    pe_panel_build_entries(&s_panel);      /* an action may add or remove rows (e.g. a dynamic list) */
+    pe_panel_clamp_cursor(&s_panel);
     s_panel.dirty = 1;
-}
-
-/* Info rows can change while the panel is open (a worker's progress, a spinner): repaint when the
- * text of any visible one does. Cheap: their text functions only format. */
-static void pe_watch_info(void) {
-    static uint32_t s_last;
-    uint32_t h = 2166136261u;
-    char value[512];
-    int i, visible = pe_visible_rows();
-    for (i = s_panel.scroll; i < s_panel.count && i < s_panel.scroll + visible; ++i) {
-        const Entry *e = &s_panel.entries[i];
-        PeMenuRow *row;
-        if (e->row < 0 || !(row = pe_menu_row(e->row)) || row->kind != PE_ROW_INFO) continue;
-        pe_menu_row_value_text(row, value, sizeof value);
-        for (const char *p = value; *p; ++p) h = (h ^ (unsigned char)*p) * 16777619u;
-        h = (h ^ (uint32_t)i) * 16777619u;
-    }
-    if (h != s_last) s_last = h, s_panel.dirty = 1;
 }
 
 static void pe_panel_run(void) {
@@ -781,15 +685,17 @@ static void pe_panel_run(void) {
     Psyz_PauseHostClock_SDL3(true);
     Psyz_AudioPause();
     Psyz_VideoSetSpeed(1);
+    s_panel.edit.row = -1;
+    s_panel.flash.row = -1;
     s_panel.open = 1;
     s_panel.dirty = 1;
-    pe_open_page();
+    pe_panel_open_page(&s_panel);
     while (s_panel.open) {
-        pe_watch_info();
+        pe_panel_watch_info(&s_panel);
         pe_refresh();
         Psyz_VideoVSync(0);
     }
-    *pe_remembered_cursor(s_panel.path) = s_panel.cursor;
+    *pe_panel_remembered_cursor(&s_panel, s_panel.path) = s_panel.cursor;
     pe_ui_gpu_hide();
     pe_menu_save_settings();
     SDL_ResetKeyboard();     /* a held key must not reach the resumed pad poll */
@@ -1141,7 +1047,7 @@ int pe_mod_panel_open_page(const char *page) {
     if (!pe_ui_gpu_ready() || s_panel.open) return 0;
     if (page) for (i = 0; i < pe_menu_row_count(); ++i)
         if (!strcmp(pe_menu_row(i)->page, page)) { found = 1; break; }
-    pe_go(found ? page : PE_MENU_MANAGE, 0);
+    pe_panel_go(&s_panel, found ? page : PE_MENU_MANAGE, 0);
 #ifdef PE_PS5_PLUGINS
     s_direct_drain = 1; /* release the closing button before original pad polling */
 #endif
