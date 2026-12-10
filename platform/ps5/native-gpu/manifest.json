@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "4367a5a1fd9cc394308c4dc6fec05d6205c8c9ddfb357fa245174ac647891ea5"
+      "sha256": "dfb0001f4a5178465694759050760e0668e25b75213910f5249398412be3c0a9"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -5415,6 +5415,14 @@
     {
       "path": "mods/pe_src_ff7/pe_src_ff7_lzs.c",
       "sha256": "e1d00a51e52f2471ece168400bf225b70030a61ee42792345fe7b28506a57814"
+    },
+    {
+      "path": "mods/import/core/pe_imp_recognise.c",
+      "sha256": "bf1ff6df447d9d98a5c2f36a4e85c072966722ffe20c9540273f8f3be258dd49"
+    },
+    {
+      "path": "mods/import/core/pe_imp_recognise.h",
+      "sha256": "9ec4413b1c433897e3138d6474ebb77eeb06cc7dd66734dca040fec7246a670c"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_fit_check.c",

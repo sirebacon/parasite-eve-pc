@@ -69,6 +69,7 @@ set(pe_import_core_sources
     import/core/pe_imp_fit.c        # the fit layer: a Model made fit for one use (docs/IMPORT_MODELS.md)
     import/core/pe_imp_bake.c       # colour faces (FF7) baked into texture, for the fit layer and viewers
     import/core/pe_imp_rig.c        # guest rigs on a host's skeleton (joints to bones)
+    import/core/pe_imp_recognise.c  # a person's joints found on any skeleton, and the rig made from them
     import/core/pe_imp_anim.c       # the Animation type: moves with per-frame events
     import/core/pe_imp_sound.c      # the Sound type: bounded PCM
     import/core/pe_imp_song.c       # the Song type: sequenced source music
@@ -926,6 +927,16 @@ if(BUILD_TESTING)
         pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
     target_include_directories(test-mod-fit-check PRIVATE import/core pe_wardrobe)
     set_tests_properties(mod-fit-check PROPERTIES TIMEOUT 1800)
+    # Skeleton recognition: the canonical tree against the six games' hand rigs; with PE_TEST_DISC,
+    # Aya against g_pe1_skeleton and Parasite Eve's own characters.
+    file(GLOB pe_recognise_guests CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*/*.c)
+    pe_feature_test(recognise ${PROJECT_SOURCE_DIR}/tests/pe_mod_recognise_test.c ${pe_import_sources} ${pe_recognise_guests}
+        pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_aya_layout.c
+        pe_wardrobe/adapters/pe1/pe1_disc_layout.c
+        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
+    file(GLOB pe_recognise_guest_dirs LIST_DIRECTORIES true ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*)
+    target_include_directories(test-mod-recognise PRIVATE import/core pe_wardrobe ${pe_recognise_guest_dirs})
+    set_tests_properties(mod-recognise PROPERTIES TIMEOUT 1800)
     if(TARGET pe_download_json AND TARGET pe_download_zip)
         # F1 > Import's scan and build, then the Wardrobe's pack reader loading the result.
         pe_feature_test(import-flow ${PROJECT_SOURCE_DIR}/tests/pe_mod_import_flow_test.c ${pe_import_sources}
