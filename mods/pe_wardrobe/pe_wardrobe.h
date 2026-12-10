@@ -86,6 +86,7 @@ typedef struct PeWardrobeSkinPacker {
 enum {
     PE_WARDROBE_PACK_OWN_PROPORTIONS = 1u << 0,   /* the costume keeps its own arm and leg lengths */
     PE_WARDROBE_PACK_BIND_JOINTS = 1u << 1,       /* its mesh stretches across joints instead of opening */
+    PE_WARDROBE_PACK_FIT_WIDTH = 1u << 2,         /* its body and limbs no wider than Aya's, with a little room */
 };
 
 void pe_wardrobe_game_register(const PeWardrobeHost *host, const PeWardrobeBackend *backend);

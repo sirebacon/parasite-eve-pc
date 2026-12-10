@@ -1,7 +1,8 @@
 # costume-snapshots
 
 Draws imported costumes beside Aya, one PNG sheet per character: Aya, today's fit (stretched to
-Aya) and the costume keeping its own proportions, standing and with Aya's hands together. Flat
+Aya), the costume keeping its own proportions, then (when dumped) bound across joints and sized
+across to Aya's, standing and with Aya's hands together. Flat
 shaded and untextured; one scale per sheet. No dependencies.
 
 1. Dump the posed models with the proportions test (needs the PE disc):
@@ -10,7 +11,7 @@ shaded and untextured; one scale per sheet. No dependencies.
    PE_SNAP=/tmp/snap PE_TEST_DISC="/path/Parasite Eve (USA) (Disc 1).cue" ./build/mods/test-mod-proportions
    ```
 
-   It writes `aya_{idle,hold}.tri` and `<character>_{rigid,own}_{idle,hold}.tri`, one triangle per
+   It writes `aya_{idle,hold}.tri` and `<character>_{rigid,own,bound,width}_{idle,hold}.tri`, one triangle per
    line (`t ax ay az bx by bz cx cy cz`, world space, y down).
 
 2. Draw them:

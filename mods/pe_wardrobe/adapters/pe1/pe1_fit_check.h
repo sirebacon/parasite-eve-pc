@@ -40,6 +40,9 @@ typedef struct {
     int feet_row, feet_frame;
     double hands;                     /* the worst hands-apart where Aya's meet, share of height */
     int hands_row, hands_frame;
+    double width;                     /* the most a body or limb part is wider than Aya's on a side, share of height
+                                         (listed, not graded: a part wider than hers is what an arm clips into) */
+    int width_part;
     int verdict;                      /* PE1_FIT_PASS, _WARN, _REFUSE */
     char why[240];                    /* what set the verdict, readable */
 } Pe1FitCheck;

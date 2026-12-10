@@ -114,6 +114,28 @@ static double height_of(const PeImpMd *md, const Posed *ps) {
     return hi - lo;
 }
 
+/* A part's extent across its bone (its own frame's x and y; the bone runs along z): lo, hi per axis. */
+static int across(const PeImpMd *md, int part, int lo[2], int hi[2]) {
+    const PeImpPtab *t = &md->ptab[part];
+    if (!t->vc) return -1;
+    for (int i = t->vs; i < t->vs + t->vc && i < md->verts; i++)
+        for (int k = 0; k < 2; k++) {
+            if (i == t->vs || md->V[i][k] < lo[k]) lo[k] = md->V[i][k];
+            if (i == t->vs || md->V[i][k] > hi[k]) hi[k] = md->V[i][k];
+        }
+    return 0;
+}
+
+/* The bones measured across: the body and the limbs (not the head, hands or feet, which are the
+ * costume's own look). */
+static int body_or_limb(int part) {
+    static const int joints[] = {PE_JOINT_CHEST, PE_JOINT_HIPS, PE_JOINT_UPPER_ARM_L, PE_JOINT_FOREARM_L, PE_JOINT_UPPER_ARM_R,
+                                 PE_JOINT_FOREARM_R, PE_JOINT_THIGH_L, PE_JOINT_SHIN_L, PE_JOINT_THIGH_R, PE_JOINT_SHIN_R};
+    for (size_t i = 0; i < sizeof joints / sizeof joints[0]; i++)
+        if (g_pe1_skeleton.bone[joints[i]] == part) return 1;
+    return 0;
+}
+
 static int grade(double v, double warn, double refuse) { return v > refuse ? PE1_FIT_REFUSE : v > warn ? PE1_FIT_WARN : PE1_FIT_PASS; }
 
 int pe1_fit_measure(const PeImpMd *aya, const PeImpMd *skin, const Pe1FitPose *poses, int nposes,
@@ -134,6 +156,15 @@ int pe1_fit_measure(const PeImpMd *aya, const PeImpMd *skin, const Pe1FitPose *p
     pose(aya, poses[0].aya, &pa), pose(skin, poses[0].skin, &ps);
     out->height = height_of(aya, &pa);
     if (out->height <= 0) { posed_free(&pa), posed_free(&ps); snprintf(err, n, "Aya's idle pose has no height"); return -1; }
+    out->width_part = -1;
+    for (int p = 0; p < skin->parts; p++) {
+        int la[2], ha[2], ls[2], hs[2];
+        if (!body_or_limb(p) || across(aya, p, la, ha) || across(skin, p, ls, hs)) continue;
+        for (int k = 0; k < 2; k++) {
+            const double side = ((hs[k] - ls[k]) - (ha[k] - la[k])) / 2.0 / out->height;
+            if (side > out->width) out->width = side, out->width_part = p;
+        }
+    }
     for (int p = 0; p < skin->parts; p++) {
         const int qs = has_verts(skin, p) ? mesh_parent(skin, par_s, p) : -1;
         const int qa = has_verts(aya, p) ? mesh_parent(aya, par_a, p) : -1;

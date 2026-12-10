@@ -13,6 +13,7 @@ typedef struct {
     int vertices, quads, tris, groups, room_rows;
     double stretch;          /* the most a limb part was stretched along its bone to fit, |log k| (0: none) */
     int bound;               /* vertices bound across a joint to the bone beyond it (PeSkinFitOptions.bind) */
+    double narrowest;        /* the smallest width a part was narrowed to, share of its own (1: none) */
     char log[512];
 } PeSkinOut;
 
@@ -36,6 +37,12 @@ typedef struct {
      * elbows and knees both ways, a forearm's or shin's end onto the hand or foot, and the top of an
      * upper arm or thigh onto the body. The renderer draws a face from vertices on any bones. */
     int bind;
+    /* 1: the body and limb parts are sized across to Aya's (stage 6): a part wider than her mesh for
+     * its bone, by more than `clearance` (0: 1.15), is narrowed on that axis to it, toward her
+     * mesh's middle, never below 0.6 of its own width. Wider parts are what her arms clip into;
+     * narrower ones are left as they are. The head, hands and feet keep their size. */
+    int width;
+    double clearance;
 } PeSkinFitOptions;
 int pe_skin_build_with(PeImpPe *pe, const PeImpModel *src, const PeImpRig *rig, const int16_t (*normals)[4],
                        const PeSkinFitOptions *opt, const PeImpProgress *prog, PeSkinOut *out, char *why, size_t n);

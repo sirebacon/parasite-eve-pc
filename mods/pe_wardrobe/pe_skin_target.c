@@ -41,7 +41,8 @@ static int skins_build(const PeImpBuild *ctx, const char *asset_id, const char *
  * first, so the two can be worn one after the other and compared. */
 static int skins_own_build(const PeImpBuild *ctx, const char *asset_id, const char *folder, char *log, size_t logn,
                            char *why, size_t n) {
-    return build_with(ctx, asset_id, PE_WARDROBE_PACK_OWN_PROPORTIONS | PE_WARDROBE_PACK_BIND_JOINTS, folder, log, logn, why, n);
+    return build_with(ctx, asset_id, PE_WARDROBE_PACK_OWN_PROPORTIONS | PE_WARDROBE_PACK_BIND_JOINTS | PE_WARDROBE_PACK_FIT_WIDTH,
+                      folder, log, logn, why, n);
 }
 
 static const PeImpTarget k_skins = {

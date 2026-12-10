@@ -2,11 +2,11 @@
 //!
 //! Input: a folder of triangle dumps written by the proportions test
 //! (`PE_SNAP=<folder> ctest -R mod-proportions`, with `PE_TEST_DISC` set):
-//!   aya_idle.tri, aya_hold.tri, <character>_{rigid,own[,bound]}_{idle,hold}.tri
+//!   aya_idle.tri, aya_hold.tri, <character>_{rigid,own[,bound,width]}_{idle,hold}.tri
 //! each line `t ax ay az bx by bz cx cy cz`, a triangle in world space (y grows down).
 //!
 //! Output: <character>.png per character: Aya, today's fit (stretched to Aya), the costume's own
-//! proportions and, when dumped, those with its vertices bound across joints; standing (top row)
+//! proportions and, when dumped, those bound across joints and those sized across to Aya too; standing (top row)
 //! and with Aya's hands together (bottom row). Flat shaded, untextured; one scale per sheet.
 //!
 //!   costume-snapshots <dumps> <out> [--yaw DEGREES] [--only name,name]
@@ -108,14 +108,15 @@ fn title_case(name: &str) -> String {
 }
 
 /// The columns a sheet can have, in order: Aya, then each fit whose dumps are there.
-const ALL_COLS: [(&str, &str, [u8; 3]); 4] = [
+const ALL_COLS: [(&str, &str, [u8; 3]); 5] = [
     ("aya", "Aya", [205, 120, 120]),
     ("rigid", "Today: stretched to Aya", [150, 165, 190]),
     ("own", "Own proportions", [140, 190, 150]),
     ("bound", "Own, joints bound", [200, 170, 110]),
+    ("width", "Bound, sized to Aya", [170, 140, 200]),
 ];
 
-/// One character's sheet: a column for Aya and each fit dumped (rigid, own, bound) by two rows
+/// One character's sheet: a column for Aya and each fit dumped (rigid, own, bound, width) by two rows
 /// (idle, hold).
 fn sheet(dir: &Path, name: &str, yaw: f64) -> Result<Canvas, String> {
     const ROWS: [(&str, &str); 2] = [("idle", "standing"), ("hold", "hands together")];

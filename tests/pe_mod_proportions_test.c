@@ -5,16 +5,19 @@
  * is needed: the guests are Parasite Eve's own characters, each taken as a neutral Model (their
  * idle pose for a rest pose, one part per bone, a flat texture), so they come in as any imported
  * model does: their skeleton recognised (pe_imp_recognise), the rig made from it, and the fit.
- * Each is built three times, rigid (every part stretched to Aya's bone lengths, as today), with its
- * own proportions, and with those and its vertices bound across joints (PeSkinFitOptions.bind, the
- * fifth stage), and each is measured against Aya (pe1_fit_check). The character's own skin
+ * Each is built four times, rigid (every part stretched to Aya's bone lengths, as today), with its
+ * own proportions, with those and its vertices bound across joints (PeSkinFitOptions.bind, the
+ * fifth stage), and with its parts sized across to Aya's too; each is measured against Aya
+ * (pe1_fit_check). The character's own skin
  * (pe1_npc_skin: its own model and skeleton) is measured too, for comparison.
  *
  * Checked: both fits build; Aya's hip height is kept (her leg's length is unchanged); the own
  * proportions stretch the limb parts less (the point: the costume keeps its shape); and its joints
  * open no more than GAP_SLACK beyond the rigid fit's (rigid parts part at a bend, whatever their
  * lengths). Bound across joints, no joint opens more, and summed over the characters they open
- * under three quarters as much. The rest is listed.
+ * under three quarters as much. Sized across to Aya's as well (PeSkinFitOptions.width, the sixth
+ * stage), no part is wider and no joint opens more, and summed they are under half as much wider
+ * than hers. The rest is listed.
  * PE_TEST_PE1_SKINS: which characters (default daniel,baker,ben,wayne,klamp; maya is not
  * recognised once taken as a Model: a leg has no knee). PE_SNAP=<folder>: each fit, and Aya, posed
  * idle and with her hands together, written there as triangles (<name>.tri) to draw. */
@@ -31,8 +34,8 @@
 #include "adapters/pe1/pe1_skins_table.h"
 
 static int s_fail;
-#define NFITS 3             /* rigid; own proportions; own proportions with vertices bound across joints */
-static const char *fit_name[NFITS] = {"rigid", "own", "bound"};
+#define NFITS 4             /* rigid; own proportions; and bound across joints; and sized across to Aya's */
+static const char *fit_name[NFITS] = {"rigid", "own", "bound", "width"};
 #define GAP_SLACK 0.015     /* own proportions may open a joint this much more (share of height) than rigid */
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: CHECK(%s)\n", __FILE__, __LINE__, #c); s_fail = 1; } } while (0)
 
@@ -254,9 +257,9 @@ int main(void) {
         snap(&aya, 0x15, 0, snap_dir, "aya_idle"), snap(&aya, hold_row, hold_frame, snap_dir, "aya_hold");
     }
 
-    double gap_rigid = 0, gap_own = 0, gap_bound = 0, stretch_rigid = 0, stretch_own = 0;
+    double gap_rigid = 0, gap_own = 0, gap_bound = 0, gap_width = 0, wide_bound = 0, wide_width = 0, stretch_rigid = 0, stretch_own = 0;
     int built = 0;
-    printf("%-10s %-8s %7s %6s %6s %6s  %-6s  %s\n", "character", "fit", "stretch", "gap%", "feet%", "hands%", "", "log");
+    printf("%-10s %-8s %7s %6s %6s %6s %6s  %-6s  %s\n", "character", "fit", "stretch", "gap%", "feet%", "hands%", "width%", "", "log");
     for (int i = 0; i < (int)(sizeof s_pe1_skins / sizeof s_pe1_skins[0]); i++) {
         const PePe1SkinSource *s = &s_pe1_skins[i];
         const Pe1NpcSpec spec = {s->folder, s->map, s->slot, s->disc, s->gown_follow};
@@ -275,7 +278,8 @@ int main(void) {
             pe_skin_files_free(&npc), pe_imp_model_free(&m);
             continue;
         }
-        const PeSkinFitOptions opts[NFITS] = {{0}, {.proportions = 1}, {.proportions = 1, .bind = 1}};
+        const PeSkinFitOptions opts[NFITS] = {{0}, {.proportions = 1}, {.proportions = 1, .bind = 1},
+                                              {.proportions = 1, .bind = 1, .width = 1}};
         int ok = 1, made = 0;
         for (int f = 0; f < NFITS && ok; f++) {
             if (pe_skin_build_with(pe, &m, &rig, (const int16_t (*)[4])normals, f ? &opts[f] : NULL, NULL, &fits[f], why, sizeof why) ||
@@ -290,9 +294,9 @@ int main(void) {
             static const char *v[3] = {"pass", "warn", "refuse"};
             char st[NFITS][16];
             for (int f = 0; f <= NFITS; f++)
-                printf("%-10s %-8s %7s %6.2f %6.2f %6.2f  %-6s  %s\n", f ? "" : s->folder, f < NFITS ? fit_name[f] : "npc skin",
+                printf("%-10s %-8s %7s %6.2f %6.2f %6.2f %6.2f  %-6s  %s\n", f ? "" : s->folder, f < NFITS ? fit_name[f] : "npc skin",
                        f < NFITS ? (snprintf(st[f], sizeof st[f], "%.2fx", exp(fits[f].stretch)), st[f]) : "", 100 * c[f].gap,
-                       100 * c[f].feet, 100 * c[f].hands, v[c[f].verdict], f < NFITS ? fits[f].log : "");
+                       100 * c[f].feet, 100 * c[f].hands, 100 * c[f].width, v[c[f].verdict], f < NFITS ? fits[f].log : "");
             if (getenv("PE_WHY")) for (int f = 0; f <= NFITS; f++) printf("    %s\n", c[f].why);
             int leg[2];
             CHECK(!leg_length(&fits[1].model, leg));
@@ -305,22 +309,27 @@ int main(void) {
                     snprintf(nm, sizeof nm, "%s_%s_hold", s->folder, fit_name[f]), snap(&fits[f].model, hold_row, hold_frame, snap_dir, nm);
                 }
             }
-            gap_rigid += c[0].gap, gap_own += c[1].gap, gap_bound += c[2].gap, built++;
+            gap_rigid += c[0].gap, gap_own += c[1].gap, gap_bound += c[2].gap, gap_width += c[3].gap, built++;
+            wide_bound += c[2].width, wide_width += c[3].width;
             stretch_rigid += fits[0].stretch, stretch_own += fits[1].stretch;
             /* the joints open about as much: within a share of her height of the rigid fit's */
             CHECK(c[1].gap <= c[0].gap + GAP_SLACK);
             /* bound across joints, no joint opens more than without */
             CHECK(c[2].gap <= c[1].gap + 0.001 && fits[2].bound > 0);
+            /* sized across to Aya's, no part wider than before, and the joints no worse */
+            CHECK(c[3].width <= c[2].width + 0.001 && c[3].gap <= c[2].gap + 0.002);
             for (int f = 0; f < NFITS; f++) pe_skin_files_free(&fits[f]);
         }
         pe_skin_files_free(&npc), pe_imp_model_free(&m);
     }
     printf("over %d characters: the worst stretch, mean %.2fx rigid, %.2fx own proportions; joint gap summed %.2f%% rigid, "
-           "%.2f%% own, %.2f%% own and bound\n", built, exp(stretch_rigid / (built ? built : 1)), exp(stretch_own / (built ? built : 1)),
-           100 * gap_rigid, 100 * gap_own, 100 * gap_bound);
+           "%.2f%% own, %.2f%% bound, %.2f%% width; wider than Aya summed %.2f%% bound, %.2f%% width\n", built,
+           exp(stretch_rigid / (built ? built : 1)), exp(stretch_own / (built ? built : 1)), 100 * gap_rigid, 100 * gap_own,
+           100 * gap_bound, 100 * gap_width, 100 * wide_bound, 100 * wide_width);
     CHECK(built > 0);
     CHECK(stretch_own < stretch_rigid);
     CHECK(gap_bound < 0.75 * gap_own);       /* and the joints open clearly less over all */
+    CHECK(wide_width < 0.5 * wide_bound);    /* the parts are clearly narrower over all */
     pe_imp_buf_free(&aya);
     pe_imp_pe_close(pe);
     if (s_fail) return 1;
