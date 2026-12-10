@@ -77,16 +77,7 @@ set(pe_import_core_sources
     import/core/pe_imp_seq.c        # PS1 sequences (SEQ + VAB) played as PCM
     import/core/pe_imp_xa.c         # CD-XA streamed audio: decoding and playback
     import/core/pe_imp_akao.c       # Square's AKAO sequences (FF7) played as PCM
-    import/core/pe_imp_mdec.c       # MDEC frames (room backgrounds) to RGB
-    import/core/pe_imp_rdt.c        # RE1-3 rooms: doors, trigger zones, items, camera zones
-    import/core/pe_imp_logic.c      # the RoomLogic type: what happens in a room, for the runtime
-    import/core/pe_imp_door.c       # RE door transitions as DoorScene records
-    import/core/pe_imp_items.c      # a game's item table (names, icons)
     import/core/pe_imp_guess.c      # an enemy profile guessed from a model's moves; profile.json
-    import/core/pe_imp_movie.c      # PS1 STR movies, copied once
-    import/core/pe_imp_world_types.c   # room logic, doors, items, pictures, movies: store loaders
-    import/core/pe_imp_pictures.c   # TIM pictures (files, maps) kept as stored, and a TIM decoder
-    import/core/pe_imp_room.c       # Resident Evil PS1 cameras and foreground masks
     import/core/pe_imp_registry.c   # readers, file patterns, naming tables
     import/core/pe_imp_store.c      # the extract-once store and the catalog
     import/core/pe_imp_packs.c)     # packs in the format the Wardrobe loads
@@ -99,7 +90,21 @@ set(pe_import_pe1_sources
     import/targets/pe1/pe_imp_pe_retarget.c)   # Aya's rows on another skeleton; the rows rooms install
 include_directories(import/targets/pe1)
 
-set(pe_import_sources ${pe_import_core_sources} ${pe_import_pe1_sources})
+# The importer's RE-Play half (PE_RE_PLAY): what only playing an imported game needs. The core and
+# the model readers never include these headers; pe-import-core can't see them.
+set(pe_import_world_sources
+    import/world/pe_imp_mdec.c      # MDEC frames (room backgrounds) to RGB
+    import/world/pe_imp_rdt.c       # RE1-3 rooms: doors, trigger zones, items, camera zones
+    import/world/pe_imp_logic.c     # the RoomLogic type: what happens in a room, for the runtime
+    import/world/pe_imp_door.c      # RE door transitions as DoorScene records
+    import/world/pe_imp_items.c     # a game's item table (names, icons)
+    import/world/pe_imp_movie.c     # PS1 STR movies, streamed from the disc
+    import/world/pe_imp_pictures.c  # TIM pictures (files, maps) kept as stored, and a TIM decoder
+    import/world/pe_imp_room.c      # Resident Evil PS1 cameras and foreground masks
+    import/world/pe_imp_world_types.c)   # those types' store loaders (pe_imp_add_type)
+
+# Tests link everything; the game links the world half only with PE_RE_PLAY.
+set(pe_import_sources ${pe_import_core_sources} ${pe_import_world_sources} ${pe_import_pe1_sources})
 
 set(pe_re_portability_check "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckRePortability.cmake")
 add_custom_target(pe-re-portability
@@ -118,6 +123,12 @@ target_include_directories(pe-import-core PRIVATE import/core)
 # pe_imp_mdec.c builds its tables once across threads with SDL's init-state helpers.
 target_include_directories(pe-import-core PRIVATE "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
 add_dependencies(pe-import-core pe-re-portability)
+if(PE_RE_PLAY OR BUILD_TESTING)
+    add_library(pe-import-world OBJECT ${pe_import_world_sources})
+    target_include_directories(pe-import-world PRIVATE import/core import/world)
+    target_include_directories(pe-import-world PRIVATE "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
+    add_dependencies(pe-import-world pe-re-portability)
+endif()
 
 set(pe_debug_sources
     host/pe_debug_control.c
@@ -196,7 +207,7 @@ endif()
 if(BUILD_TESTING OR "pe_re_play" IN_LIST pe_enabled_mods)
     file(GLOB pe_re_play_core_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/pe_re_play/*.c")
     add_library(pe-re-play-core OBJECT ${pe_re_play_core_sources})
-    target_include_directories(pe-re-play-core PRIVATE host import/core)
+    target_include_directories(pe-re-play-core PRIVATE host import/core import/world)
     add_dependencies(pe-re-play-core pe-re-portability)
 endif()
 set(pe_mod_sources ${pe_host_sources})
@@ -289,6 +300,9 @@ add_library(pe-mods OBJECT ${pe_mod_sources} ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_
 
 # The game and the full-runtime test executables need the same mod objects.
 set(pe_mod_runtime_objects $<TARGET_OBJECTS:pe-mods> $<TARGET_OBJECTS:pe-import-core>)
+if(PE_RE_PLAY)
+    list(APPEND pe_mod_runtime_objects $<TARGET_OBJECTS:pe-import-world>)
+endif()
 if("pe_re_play" IN_LIST pe_enabled_mods)
     list(APPEND pe_mod_runtime_objects $<TARGET_OBJECTS:pe-re-play-core>)
 endif()
@@ -296,6 +310,9 @@ set(pe_mod_runtime_objects "${pe_mod_runtime_objects}" PARENT_SCOPE)
 add_dependencies(pe-mods pe-re-portability)
 target_include_directories(pe-mods PRIVATE ${PROJECT_SOURCE_DIR}/include host import/core pe_import
     "$<TARGET_PROPERTY:SDL3::SDL3,INTERFACE_INCLUDE_DIRECTORIES>")
+if(PE_RE_PLAY)
+    target_include_directories(pe-mods PRIVATE import/world)
+endif()
 target_compile_definitions(pe-mods PRIVATE __psyz PE_COMBAT_PRESETS=1)
 if(PE_MELEE_PROTOTYPE)
     target_compile_definitions(pe-mods PRIVATE PE_MELEE_PROTOTYPE=1)
@@ -817,7 +834,7 @@ if(BUILD_TESTING)
     pe_feature_test(re-battle ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_battle_test.c
         pe_re_play/pe_re_battle.c pe_re_play/pe_re_battle_re2.c
         pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_zone.c
-        $<TARGET_OBJECTS:pe-import-core>)
+        $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
     target_include_directories(test-mod-re-battle PRIVATE host import/core pe_re_play)
     # The shared and guest layers linked with no host (docs/CROSS_GAME_HOSTING.md): no engine headers,
     # defines or libraries. With the mod framework's core and F1 rows, the headless RE host,
@@ -833,7 +850,7 @@ if(BUILD_TESTING)
     endif()
     add_executable(test-host-free-link ${PROJECT_SOURCE_DIR}/tests/pe_host_free_link_test.c
         ${PROJECT_SOURCE_DIR}/tests/pe_null_host.c ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
-        ${pe_import_core_sources} ${pe_host_free_guests}
+        ${pe_import_core_sources} ${pe_import_world_sources} ${pe_host_free_guests}
         ${pe_host_free_import} ${pe_re_play_core_sources} host/pe_trip_result.c host/pe_mod_core.c host/pe_mod_menu.c host/pe_mod_panel_core.c host/pe_save_core.c)
     target_compile_definitions(test-host-free-link PRIVATE PE_HEADLESS_REAL_MOD_CORE
         PE_HOST_FREE_DIR="${CMAKE_CURRENT_BINARY_DIR}/host-free-link")
@@ -848,7 +865,7 @@ if(BUILD_TESTING)
     # ReHost boundary (docs/RE_HOST_ADAPTERS.md) with no PE1 headers, libraries or host mods.
     add_executable(test-re-host-stub ${PROJECT_SOURCE_DIR}/tests/pe_re_host_stub_test.c
         pe_re_play/hosts/stub/re_host_stub.c
-        ${pe_import_core_sources} ${pe_re_play_core_sources} host/pe_trip_result.c host/pe_mod_core.c host/pe_mod_menu.c)
+        ${pe_import_core_sources} ${pe_import_world_sources} ${pe_re_play_core_sources} host/pe_trip_result.c host/pe_mod_core.c host/pe_mod_menu.c)
     target_compile_definitions(test-re-host-stub PRIVATE
         PE_RE_STUB_DIR="${CMAKE_CURRENT_BINARY_DIR}/re-host-stub")
     set_property(TARGET test-re-host-stub PROPERTY INCLUDE_DIRECTORIES
@@ -861,7 +878,7 @@ if(BUILD_TESTING)
     pe_feature_test(re-session ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_session_test.c
         ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
         pe_re_play/hosts/pe1/pe_re_play_mod.c
-        $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-re-play-core>
+        $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world> $<TARGET_OBJECTS:pe-re-play-core>
         pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_rooms.c
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/world/pe_src_re2_items.c pe_src_re2/world/pe_src_re2_door.c)
     target_sources(test-mod-re-session PRIVATE pe_src_re2/world/pe_src_re2_files.c pe_src_re2/world/pe_src_re2_sound.c)
@@ -873,7 +890,7 @@ if(BUILD_TESTING)
     pe_feature_test(re-route ${PROJECT_SOURCE_DIR}/tests/pe_re_route_test.c
         ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
         pe_re_play/hosts/pe1/pe_re_play_mod.c
-        $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-re-play-core>
+        $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world> $<TARGET_OBJECTS:pe-re-play-core>
         pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_rooms.c
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/world/pe_src_re2_items.c pe_src_re2/world/pe_src_re2_door.c)
     target_sources(test-mod-re-route PRIVATE host/pe_trip_result.c pe_src_re2/pe_src_re2_enemies.c)   # the headless host's battle trip
@@ -1139,3 +1156,11 @@ if(BUILD_TESTING)
             ${PROJECT_SOURCE_DIR}/tests/pe_compatibility_export_test.cjs ${CMAKE_CURRENT_BINARY_DIR})
     endif()
 endif()
+
+# Tests read the RE-Play import types whatever PE_RE_PLAY says (they link pe_import_sources).
+get_property(pe_dir_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(t IN LISTS pe_dir_targets)
+    if(t MATCHES "^test-")
+        target_include_directories(${t} PRIVATE import/world)
+    endif()
+endforeach()
