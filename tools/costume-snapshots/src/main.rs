@@ -6,7 +6,7 @@
 //! each line `t ax ay az bx by bz cx cy cz`, a triangle in world space (y grows down).
 //!
 //! Output: <character>.png per character: Aya, today's fit (stretched to Aya), the costume's own
-//! proportions and, when dumped, those bound across joints and those sized across to Aya too; standing (top row)
+//! proportions and, when dumped, those bound across joints and those sized across to Aya, loose and tight; standing (top row)
 //! and with Aya's hands together (bottom row). Flat shaded, untextured; one scale per sheet.
 //!
 //!   costume-snapshots <dumps> <out> [--yaw DEGREES] [--only name,name]
@@ -108,15 +108,16 @@ fn title_case(name: &str) -> String {
 }
 
 /// The columns a sheet can have, in order: Aya, then each fit whose dumps are there.
-const ALL_COLS: [(&str, &str, [u8; 3]); 5] = [
+const ALL_COLS: [(&str, &str, [u8; 3]); 6] = [
     ("aya", "Aya", [205, 120, 120]),
     ("rigid", "Today: stretched to Aya", [150, 165, 190]),
     ("own", "Own proportions", [140, 190, 150]),
     ("bound", "Own, joints bound", [200, 170, 110]),
-    ("width", "Bound, sized to Aya", [170, 140, 200]),
+    ("width", "Sized, loose (default)", [170, 140, 200]),
+    ("tight", "Sized, tight", [120, 170, 190]),
 ];
 
-/// One character's sheet: a column for Aya and each fit dumped (rigid, own, bound, width) by two rows
+/// One character's sheet: a column for Aya and each fit dumped (rigid, own, bound, width, tight) by two rows
 /// (idle, hold).
 fn sheet(dir: &Path, name: &str, yaw: f64) -> Result<Canvas, String> {
     const ROWS: [(&str, &str); 2] = [("idle", "standing"), ("hold", "hands together")];

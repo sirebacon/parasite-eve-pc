@@ -606,7 +606,6 @@ static int aya_winding(const Aya *a, const double (*tab)[3]) {
 }
 
 /* ---- stage 6: parts sized across to Aya's ---- */
-#define WIDTH_CLEARANCE 1.15
 #define WIDTH_MIN 0.6
 
 static int width_bone(int bone) {
@@ -1264,7 +1263,7 @@ int pe_skin_build_with(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest
         frames_fit(src, &a, rig, &fit);
     }
     if (place(src, &a, rig, &fit, out->log, sizeof out->log)) FAIL("fitting failed");
-    if (opt && opt->width) out->narrowest = fit_width(src, &a, &fit, opt->clearance > 0 ? opt->clearance : WIDTH_CLEARANCE);
+    if (opt && opt->width) out->narrowest = fit_width(src, &a, &fit, opt->clearance > 0 ? opt->clearance : PE_SKIN_WIDTH_LOOSE);
     if (opt && opt->bind) {
         if (bind_joints(&a, &fit)) FAIL("Aya's bone tree could not be read");
         fit.bind = 1;
@@ -1336,9 +1335,15 @@ static int pe1_pack_and_write_with(const void *build_ctx, const void *model, con
     const PeImpPe1Build *pe1 = ctx->host;               /* Aya's data: the PE1 import host's */
     if (!pe1 || !pe1->pe) { snprintf(why, n, "the game gave no Parasite Eve data to build with"); return -1; }
     PeSkinOut f;
-    const PeSkinFitOptions opt = {.proportions = !!(flags & PE_WARDROBE_PACK_OWN_PROPORTIONS),
-                                  .bind = !!(flags & PE_WARDROBE_PACK_BIND_JOINTS),
-                                  .width = !!(flags & PE_WARDROBE_PACK_FIT_WIDTH)};
+    PeSkinFitOptions opt = {.proportions = !!(flags & PE_WARDROBE_PACK_OWN_PROPORTIONS),
+                            .bind = !!(flags & PE_WARDROBE_PACK_BIND_JOINTS)};
+    if (flags & PE_WARDROBE_PACK_FIT_WIDTH) {                  /* how wide: loose, or PE_COSTUME_WIDTH */
+        const char *setting = getenv(PE_SKIN_WIDTH_ENV);
+        if (pe_skin_width_setting(setting, &opt.width, &opt.clearance)) {
+            snprintf(why, n, "%s=%s: use tight, loose, off or a percentage", PE_SKIN_WIDTH_ENV, setting);
+            return -1;
+        }
+    }
     int rc = pe_skin_build_with(pe1->pe, (const PeImpModel *)model, (const PeImpRig *)rig, pe1->normals,
                                 flags ? &opt : NULL, ctx->progress, &f, why, n);
     if (rc) return -1;
@@ -1346,7 +1351,9 @@ static int pe1_pack_and_write_with(const void *build_ctx, const void *model, con
         int u = snprintf(log, logn, "%d vertices, %d texture groups, %d room animations; limbs stretched at most %.2fx",
                          f.vertices, f.groups, f.room_rows, exp(f.stretch));
         if (f.bound && u > 0 && (size_t)u < logn) u += snprintf(log + u, logn - (size_t)u, "; %d vertices bound across joints", f.bound);
-        if (f.narrowest < 1 && u > 0 && (size_t)u < logn) snprintf(log + u, logn - (size_t)u, "; parts narrowed to at least %.2f of their width", f.narrowest);
+        if (opt.width && u > 0 && (size_t)u < logn)
+            snprintf(log + u, logn - (size_t)u, "; parts at most %.0f%% wider than Aya's, narrowed to at least %.2f of their width",
+                     100 * (opt.clearance - 1), f.narrowest);
     }
     rc = pe_skin_write(&f, folder, why, n);
     pe_skin_files_free(&f);

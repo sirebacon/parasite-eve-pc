@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "pe_imp.h"
+#include "pe_skin_build.h"
 #include "pe_wardrobe.h"
 
 static int s_fail;
@@ -77,6 +78,17 @@ int main(void) {
     CHECK(s_flags == PE_WARDROBE_PACK_OWN_PROPORTIONS);
     pe_wardrobe_packer_register(&without);
     CHECK(pe_wardrobe_packer()->pack_and_write_with == NULL);
+
+    /* how wide a costume may stay: loose by default, the others by name or percentage */
+    int w;
+    double cl;
+    CHECK(!pe_skin_width_setting(NULL, &w, &cl) && w == 1 && cl == PE_SKIN_WIDTH_LOOSE);
+    CHECK(!pe_skin_width_setting("", &w, &cl) && w == 1 && cl == PE_SKIN_WIDTH_LOOSE);
+    CHECK(!pe_skin_width_setting("tight", &w, &cl) && w == 1 && cl == PE_SKIN_WIDTH_TIGHT);
+    CHECK(!pe_skin_width_setting("off", &w, &cl) && w == 0);
+    CHECK(!pe_skin_width_setting("25", &w, &cl) && w == 1 && cl == 1.25);
+    CHECK(pe_skin_width_setting("wide", &w, &cl) == -1 && w == 1 && cl == PE_SKIN_WIDTH_LOOSE);
+    CHECK(pe_skin_width_setting("-5", &w, &cl) == -1 && pe_skin_width_setting("30%", &w, &cl) == -1);
     if (s_fail) return 1;
     printf("skin variant: ok\n");
     return 0;

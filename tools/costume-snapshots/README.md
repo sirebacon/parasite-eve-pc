@@ -11,7 +11,7 @@ shaded and untextured; one scale per sheet. No dependencies.
    PE_SNAP=/tmp/snap PE_TEST_DISC="/path/Parasite Eve (USA) (Disc 1).cue" ./build/mods/test-mod-proportions
    ```
 
-   It writes `aya_{idle,hold}.tri` and `<character>_{rigid,own,bound,width}_{idle,hold}.tri`, one triangle per
+   It writes `aya_{idle,hold}.tri` and `<character>_{rigid,own,bound,width,tight}_{idle,hold}.tri`, one triangle per
    line (`t ax ay az bx by bz cx cy cz`, world space, y down).
 
 2. Draw them:
