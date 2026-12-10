@@ -4,6 +4,11 @@
  *
  *   1. Aya from the PE disc: her jacket bundle (image 20), idle pose (row 0x15), world matrices.
  *   2. The fit: each source part placed over the Aya bone it matches (rig profile), in that bone's frame.
+ *      With PeSkinFitOptions.proportions, first the costume's own bone lengths (own_lengths) on her
+ *      skeleton, and the parts placed on that; not in build_re2_skin.py.
+ *      With PeSkinFitOptions.width, body and limb parts narrowed to Aya's across (fit_width); with
+ *      PeSkinFitOptions.bind, each vertex past a joint goes to the bone beyond it (bind_joints,
+ *      corner_bone); neither is in build_re2_skin.py.
  *   3. Faces hidden inside the body left out; texture groups packed into Aya's 4-bit page.
  *   4. model.bin (Aya's bundle with the new mesh), day1-8.bin, texture.bin, meta.bin.
  *   5. rooms.bin: the rows rooms install for Aya's 31- and 23-part skeletons, retarget to 29. */
@@ -110,6 +115,12 @@ static int first_model(const PeImpBuf *blob, uint32_t *off, uint32_t *trailing) 
     return 0;
 }
 
+/* Aya in her idle pose, on her skeleton as it stands (its lengths may be the costume's) */
+static void aya_pose(Aya *a) {
+    pe_imp_pose_mats(&a->md, a->idle.tr, a->idle.ang, a->idle.n, a->rot, a->pos, a->has);
+    pe_imp_pose(&a->md, a->idle.tr, a->idle.ang, a->idle.n, a->world, a->wvalid);
+}
+
 static int load_aya(PeImpPe *pe, Aya *a) {
     memset(a, 0, sizeof *a);
     uint32_t end, uv;
@@ -118,12 +129,11 @@ static int load_aya(PeImpPe *pe, Aya *a) {
         pe_imp_anim_frame(&a->blob, (uint32_t)a->row_of[IDLE_ROW], 0, &a->idle) ||
         pe_imp_md_extent(&a->blob, a->off, &end, &uv) || (uint64_t)a->off + end > a->blob.n)
         return -1;
-    pe_imp_pose_mats(&a->md, a->idle.tr, a->idle.ang, a->idle.n, a->rot, a->pos, a->has);
     a->world = calloc((size_t)a->md.verts + 1, sizeof *a->world);
     a->wvalid = calloc((size_t)a->md.verts + 1, 1);
     a->raw.b = malloc(end ? end : 1), a->raw.n = end;
     if (!a->world || !a->wvalid || !a->raw.b) return -1;
-    pe_imp_pose(&a->md, a->idle.tr, a->idle.ang, a->idle.n, a->world, a->wvalid);
+    aya_pose(a);
     memcpy(a->raw.b, a->blob.b + a->off, end);
     return 0;
 }
@@ -176,13 +186,28 @@ typedef struct {
     PeM3 Q;
 } Placed;
 
+/* A joint vertices are bound across (stage 5): parent bone a, child bone c, at j, its plane's
+ * normal n pointing into c. to_c: a's vertices past (s > -band) go to c; to_a: c's vertices behind
+ * (s < back) go to a. */
+typedef struct {
+    int a, c, to_c, to_a;
+    V3 j, n;
+    double band, back;
+} BindJoint;
+
 typedef struct {
     PeM3 G;
-    double scale;
+    double scale, stretch;
     V3 side;
     int swap;
     Placed part[PE_RIG_PARTS];
     const PeImpRig *rig;
+    int bind, njoints;
+    BindJoint joint[12];
+    int width;                          /* stage 6: per Aya bone, its x and y scaled about wc (wf 0: not) */
+    double wf[MAXP][2], wc[MAXP][2];
+    PeM3 wR[MAXP];
+    V3 wP[MAXP];
 } Fit;
 
 static void aya_toe(const Aya *a, int foot, double *o) {
@@ -296,6 +321,15 @@ static double span_of(const double (*pts)[3], int n, const double *d) {
     return mx - mn;
 }
 
+/* Aya's upper arms, forearms, thighs and shins: the segments a costume's proportions change. */
+static int limb_segment(int bone) {
+    static const int joints[] = {PE_JOINT_UPPER_ARM_L, PE_JOINT_FOREARM_L, PE_JOINT_UPPER_ARM_R, PE_JOINT_FOREARM_R,
+                                 PE_JOINT_THIGH_L, PE_JOINT_SHIN_L, PE_JOINT_THIGH_R, PE_JOINT_SHIN_R};
+    for (size_t i = 0; i < sizeof joints / sizeof joints[0]; i++)
+        if (g_pe1_skeleton.bone[joints[i]] == bone) return 1;
+    return 0;
+}
+
 static int place(const PeImpModel *m, const Aya *a, const PeImpRig *rig, Fit *fit, char *log, size_t logn) {
     static const PeM3 UPRIGHT = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
     PeM3 turns[PE_RIG_PARTS];
@@ -380,6 +414,10 @@ static int place(const PeImpModel *m, const Aya *a, const PeImpRig *rig, Fit *fi
             double r = vnorm(da) / den;
             r = r < 1.6 ? r : 1.6;
             pl->k = r > 0.6 ? r : 0.6;
+            if (rs[0].kind == PE_SEG_BONE && rs[0].a == part && limb_segment(pl->bone)) {   /* a limb's own part, not one riding on it */
+                const double sk = fabs(log1p(pl->k - 1));
+                if (sk > fit->stretch) fit->stretch = sk;
+            }
         }
         memcpy(turns[part], pl->Q, sizeof pl->Q), turned[part] = 1;
         for (int c = 0; c < 3; c++) pl->base[c] = m->pos[part][c];
@@ -426,6 +464,16 @@ static void place_v(const Fit *fit, const Placed *pl, const int16_t *vv, double 
     vadd(xs, us, x);
     pe_imp_mv(pl->Q, x, t);
     vadd(pl->a0, t, o);
+    if (fit->width && fit->wf[pl->bone][0] > 0) {          /* across the bone, in its own frame */
+        PeM3 Rt;
+        V3 l, d;
+        pe_imp_transpose(fit->wR[pl->bone], Rt);
+        vsub(o, fit->wP[pl->bone], d);
+        pe_imp_mv(Rt, d, l);
+        for (int k = 0; k < 2; k++) l[k] = fit->wc[pl->bone][k] + (l[k] - fit->wc[pl->bone][k]) * fit->wf[pl->bone][k];
+        pe_imp_mv(fit->wR[pl->bone], l, d);
+        vadd(fit->wP[pl->bone], d, o);
+    }
 }
 
 static void place_n(const Fit *fit, const Placed *pl, const int16_t *nn, double *o) {
@@ -557,6 +605,130 @@ static int aya_winding(const Aya *a, const double (*tab)[3]) {
     return votes > 0 ? 1 : -1;
 }
 
+/* ---- stage 6: parts sized across to Aya's ---- */
+#define WIDTH_MIN 0.6
+
+static int width_bone(int bone) {
+    return limb_segment(bone) || bone == g_pe1_skeleton.bone[PE_JOINT_CHEST] || bone == g_pe1_skeleton.bone[PE_JOINT_HIPS];
+}
+
+/* Each body and limb bone's parts, measured across in the bone's frame against Aya's mesh for it
+ * (her vertices are stored in that frame), narrowed where wider by more than the clearance. The
+ * rigid fit's leg slimming is replaced by this on those bones. Returns the narrowest factor. */
+static double fit_width(const PeImpModel *m, const Aya *a, Fit *fit, double clearance) {
+    double lo[MAXP][2], hi[MAXP][2], narrowest = 1;
+    uint8_t seen[MAXP] = {0};
+    const PeImpRig *rig = fit->rig;
+    for (int p = 0; p < rig->parts; p++) if (width_bone(fit->part[p].bone) && !fit->part[p].feet) fit->part[p].w = 1.0;
+    for (int p = 0; p < rig->parts; p++) {
+        const Placed *pl = &fit->part[p];
+        const int b = pl->bone;
+        if (!width_bone(b) || pl->feet) continue;
+        PeM3 Rt;
+        pe_imp_transpose(a->rot[b], Rt);
+        FOR_CORNERS(m, p, f, k, {
+            V3 w, d, l;
+            place_v(fit, pl, f->v[k], w);
+            vsub(w, a->pos[b], d);
+            pe_imp_mv(Rt, d, l);
+            for (int c = 0; c < 2; c++) {
+                if (!seen[b] || l[c] < lo[b][c]) lo[b][c] = l[c];
+                if (!seen[b] || l[c] > hi[b][c]) hi[b][c] = l[c];
+            }
+            seen[b] = 1;
+        })
+    }
+    for (int b = 0; b < a->md.parts && b < MAXP; b++) {
+        const PeImpPtab *t = &a->md.ptab[b];
+        if (!seen[b] || !t->vc) continue;
+        double alo[2], ahi[2];
+        for (int i = t->vs; i < t->vs + t->vc; i++)
+            for (int c = 0; c < 2; c++) {
+                if (i == t->vs || a->md.V[i][c] < alo[c]) alo[c] = a->md.V[i][c];
+                if (i == t->vs || a->md.V[i][c] > ahi[c]) ahi[c] = a->md.V[i][c];
+            }
+        for (int c = 0; c < 2; c++) {
+            const double have = hi[b][c] - lo[b][c], want = clearance * (ahi[c] - alo[c]);
+            double f = have > want && have > 0 ? want / have : 1.0;
+            f = f > WIDTH_MIN ? f : WIDTH_MIN;
+            fit->wf[b][c] = f, fit->wc[b][c] = (alo[c] + ahi[c]) / 2;
+            if (f < narrowest) narrowest = f;
+        }
+        memcpy(fit->wR[b], a->rot[b], sizeof fit->wR[b]), memcpy(fit->wP[b], a->pos[b], sizeof fit->wP[b]);
+    }
+    fit->width = 1;
+    return narrowest;
+}
+
+/* ---- stage 5: vertices bound across joints ---- */
+#define BIND_BAND 0.15      /* share of the parent segment: a part's end this close before a joint goes past it */
+
+static int mesh_ancestor(const PeImpMd *md, const int *parent, int b) {
+    int q = parent[b];
+    for (int guard = 0; q >= 0 && guard < PE_IMP_PARTS_MAX; guard++, q = parent[q])
+        if (md->ptab[q].vc > 0) return q;
+    return -1;
+}
+
+static void unit_from(const double *from, const double *to, double *o) {
+    V3 d;
+    vsub(to, from, d);
+    vunit(d, o);
+}
+
+static double dist3(const double *a, const double *b) { V3 d; vsub(b, a, d); return vnorm(d); }
+
+/* The joints of Aya's skeleton as it stands (after own_lengths), per limb: the shoulder or hip keeps
+ * the limb's top on the body; the elbow or knee binds both ways; the wrist or ankle takes the
+ * forearm's or shin's end onto the hand or foot. A plane sits at the child's joint, its normal
+ * halfway between the two bones' directions (the limb's own direction at the shoulder, hip, wrist
+ * and ankle). The waist is left as it is. */
+static int bind_joints(const Aya *a, Fit *fit) {
+    static const int limb[4][3] = {
+        {PE_JOINT_UPPER_ARM_L, PE_JOINT_FOREARM_L, PE_JOINT_HAND_L}, {PE_JOINT_UPPER_ARM_R, PE_JOINT_FOREARM_R, PE_JOINT_HAND_R},
+        {PE_JOINT_THIGH_L, PE_JOINT_SHIN_L, PE_JOINT_FOOT_L}, {PE_JOINT_THIGH_R, PE_JOINT_SHIN_R, PE_JOINT_FOOT_R}};
+    int parent[PE_IMP_PARTS_MAX];
+    const int *J = g_pe1_skeleton.bone;
+    if (pe_imp_parents(&a->md, parent)) return -1;
+    fit->njoints = 0;
+    for (int l = 0; l < 4; l++) {
+        const int up = J[limb[l][0]], mid = J[limb[l][1]], end = J[limb[l][2]], body = mesh_ancestor(&a->md, parent, up);
+        const double lu = dist3(a->pos[up], a->pos[mid]), lm = dist3(a->pos[mid], a->pos[end]);
+        V3 du, dm, sum;
+        unit_from(a->pos[up], a->pos[mid], du), unit_from(a->pos[mid], a->pos[end], dm);
+        BindJoint *b;
+        if (body >= 0) {                                  /* shoulder, hip */
+            b = &fit->joint[fit->njoints++];
+            *b = (BindJoint){.a = body, .c = up, .to_a = 1, .back = BIND_BAND * lu};
+            memcpy(b->j, a->pos[up], sizeof b->j), memcpy(b->n, du, sizeof b->n);
+        }
+        b = &fit->joint[fit->njoints++];                  /* elbow, knee */
+        *b = (BindJoint){.a = up, .c = mid, .to_c = 1, .to_a = 1, .band = BIND_BAND * lu, .back = -BIND_BAND * lm};
+        vadd(du, dm, sum);
+        memcpy(b->j, a->pos[mid], sizeof b->j), vunit(sum, b->n);
+        b = &fit->joint[fit->njoints++];                  /* wrist, ankle */
+        *b = (BindJoint){.a = mid, .c = end, .to_c = 1, .band = BIND_BAND * lm};
+        memcpy(b->j, a->pos[end], sizeof b->j), memcpy(b->n, dm, sizeof b->n);
+    }
+    return 0;
+}
+
+/* The Aya bone a corner of placed part `pl` goes on: its part's bone, or the one beyond a joint. */
+static int corner_bone(const Fit *fit, const Placed *pl, const int16_t *v) {
+    if (!fit->bind) return pl->bone;
+    V3 w, d;
+    place_v(fit, pl, v, w);
+    for (int i = 0; i < fit->njoints; i++) {
+        const BindJoint *b = &fit->joint[i];
+        if (pl->bone != b->a && pl->bone != b->c) continue;
+        vsub(w, b->j, d);
+        const double s = vdot(d, b->n);
+        if (pl->bone == b->a && b->to_c && s > -b->band) return b->c;
+        if (pl->bone == b->c && b->to_a && s < b->back) return b->a;
+    }
+    return pl->bone;
+}
+
 typedef struct { int part; int16_t v[3]; double p[3], nsum[3]; int index; } VKey;
 
 static int build_model(const Aya *a, const Fit *fit, const Face *fs, int nf, const int *face_pal,
@@ -577,21 +749,23 @@ static int build_model(const Aya *a, const Fit *fit, const Face *fs, int nf, con
     if (!keys || !bone_of) { free(keys), free(bone_of); return -1; }
     for (int i = 0; i < nf; i++) {
         const Placed *pl = &fit->part[fs[i].part];
-        PeM3 Rt;
-        pe_imp_transpose(a->rot[pl->bone], Rt);
         for (int j = 0; j < fs[i].corners; j++) {
+            const int bone = corner_bone(fit, pl, fs[i].f->v[j]);
+            PeM3 Rt;
+            pe_imp_transpose(a->rot[bone], Rt);
             int k = -1;
             for (int q = 0; q < nk; q++)
-                if (bone_of[q] == pl->bone && keys[q].part == fs[i].part && !memcmp(keys[q].v, fs[i].f->v[j], sizeof keys[q].v)) { k = q; break; }
+                if (bone_of[q] == bone && keys[q].part == fs[i].part && !memcmp(keys[q].v, fs[i].f->v[j], sizeof keys[q].v)) { k = q; break; }
             if (k < 0) {
                 k = nk++;
-                bone_of[k] = pl->bone, keys[k].part = fs[i].part;
+                bone_of[k] = bone, keys[k].part = fs[i].part;
                 memcpy(keys[k].v, fs[i].f->v[j], sizeof keys[k].v);
                 V3 w, t;
                 place_v(fit, pl, fs[i].f->v[j], w);
-                vsub(w, a->pos[pl->bone], t);
+                vsub(w, a->pos[bone], t);
                 pe_imp_mv(Rt, t, keys[k].p);
                 keys[k].nsum[0] = keys[k].nsum[1] = keys[k].nsum[2] = 0;
+                if (bone != pl->bone) info->bound++;
             }
             V3 nw, nu, t;
             place_n(fit, pl, fs[i].f->n[j], nw);
@@ -646,9 +820,10 @@ static int build_model(const Aya *a, const Fit *fit, const Face *fs, int nf, con
             const Placed *pl = &fit->part[fs[i].part];
             uint16_t ids[4] = {0, 0, 0, 0};
             for (int j = 0; j < n; j++) {
+                const int bone = corner_bone(fit, pl, fs[i].f->v[order[j]]);
                 int k = -1;
                 for (int q = 0; q < nk; q++)
-                    if (bone_of[q] == pl->bone && keys[q].part == fs[i].part && !memcmp(keys[q].v, fs[i].f->v[order[j]], sizeof keys[q].v)) { k = q; break; }
+                    if (bone_of[q] == bone && keys[q].part == fs[i].part && !memcmp(keys[q].v, fs[i].f->v[order[j]], sizeof keys[q].v)) { k = q; break; }
                 if (k < 0) { bad = 1; break; }
                 ids[j] = (uint16_t)keys[k].index;
             }
@@ -986,9 +1161,80 @@ void pe_skin_files_free(PeSkinOut *f) {
 /* g_pe1_skeleton (Aya's parts by joint) is in the PE1 import target (pe_imp_pe_model.c). */
 _Static_assert(AYA_THIGH_L == 22 && AYA_THIGH_R == 26 && AYA_FOOT == 24, "g_pe1_skeleton's leg parts");
 
+/* ---- proportions: the costume's own bone lengths on Aya's skeleton ----
+ * A bone's length is the tz of the bone at its far end (its offset along its parent's z). For each
+ * fitted part whose segment runs from one Aya bone to its child, the model's segment at the fit's
+ * scale over Aya's: a share, kept within the limits, the two sides averaged (one body), and each
+ * leg's two shares scaled back so thigh and shin together are her leg: her hips stay where they
+ * are, so her feet stay on the floor her animations expect. */
+static int aya_mirror(int b) {
+    if (b >= 2 && b <= 9) return b + 10;
+    if (b >= 12 && b <= 19) return b - 10;
+    if (b >= 21 && b <= 24) return b + 4;
+    if (b >= 25 && b <= 28) return b - 4;
+    return b;
+}
+
+/* The bones whose length is a limb segment's: forearm and hand (the upper arm's and forearm's
+ * lengths), shin and foot (the thigh's and shin's). Not the chest's to the neck: the arms hang from
+ * the shoulders, not the neck, so a longer chest would raise the torso's shoulders off the arms. */
+static int limb_bone(int b) {
+    static const int joints[] = {PE_JOINT_FOREARM_L, PE_JOINT_HAND_L, PE_JOINT_FOREARM_R, PE_JOINT_HAND_R,
+                                 PE_JOINT_SHIN_L, PE_JOINT_FOOT_L, PE_JOINT_SHIN_R, PE_JOINT_FOOT_R};
+    for (size_t i = 0; i < sizeof joints / sizeof joints[0]; i++)
+        if (g_pe1_skeleton.bone[joints[i]] == b) return 1;
+    return 0;
+}
+
+static void own_lengths(const PeImpModel *m, Aya *a, const PeImpRig *rig, const Fit *fit, const PeSkinFitOptions *o,
+                        char *log, size_t logn) {
+    int parent[MAXP];
+    double share[MAXP], got[MAXP] = {0};
+    int count[MAXP] = {0};
+    const double lo = o->min > 0 ? o->min : 0.7, hi = o->max > 0 ? o->max : 1.4;
+    if (pe_imp_parents(&a->md, parent)) return;
+    for (int p = 0; p < rig->parts; p++) {
+        const PeImpSeg *s = rig->part[p].src, *d = rig->part[p].dst;
+        if (s[0].kind != PE_SEG_BONE || s[1].kind != PE_SEG_BONE || d[0].kind != PE_SEG_BONE || d[1].kind != PE_SEG_BONE) continue;
+        const int b = d[1].a;
+        if (b < 0 || b >= a->md.parts || parent[b] != d[0].a || !a->md.ptab[b].tz || !limb_bone(b)) continue;
+        V3 x, y, t;
+        src_point(m, &s[0], x), src_point(m, &s[1], y);
+        vsub(y, x, t);
+        const double r = vnorm(t) * fit->scale / fabs((double)a->md.ptab[b].tz);
+        got[b] += r < lo ? lo : r > hi ? hi : r, count[b]++;
+    }
+    for (int b = 0; b < a->md.parts; b++) {
+        const int m2 = aya_mirror(b);
+        const int c = count[b] + (m2 != b ? count[m2] : 0);
+        share[b] = c ? (got[b] + (m2 != b ? got[m2] : 0)) / c : 1.0;
+    }
+    for (int leg = 0; leg < 2; leg++) {                              /* thigh (tz of the shin bone) + shin (of the foot) */
+        const int th = leg ? 27 : 23, sh = leg ? 28 : 24;
+        const double at = fabs((double)a->md.ptab[th].tz), as = fabs((double)a->md.ptab[sh].tz);
+        const double k = (at + as) / (share[th] * at + share[sh] * as);
+        share[th] *= k, share[sh] *= k;
+    }
+    size_t used = strlen(log);
+    for (int b = 0; b < a->md.parts; b++) {
+        if (share[b] == 1.0 || !a->md.ptab[b].tz) continue;
+        const int32_t tz = a->md.ptab[b].tz;
+        a->md.ptab[b].tz = (int32_t)lround((double)tz * share[b]);
+        if (b <= aya_mirror(b) && used < logn)                        /* one side of each pair in the log */
+            used += (size_t)snprintf(log + used, logn - used, "%sbone %d %.2f", used ? ", " : "lengths: ", b, share[b]);
+    }
+    aya_pose(a);
+}
+
 int pe_skin_build(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest_rig, const int16_t (*normals)[4],
                   const PeImpProgress *prog, PeSkinOut *out, char *why, size_t n) {
+    return pe_skin_build_with(pe, src, guest_rig, normals, NULL, prog, out, why, n);
+}
+
+int pe_skin_build_with(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest_rig, const int16_t (*normals)[4],
+                       const PeSkinFitOptions *opt, const PeImpProgress *prog, PeSkinOut *out, char *why, size_t n) {
     memset(out, 0, sizeof *out);
+    out->narrowest = 1;
     PeImpRig resolved;
     if (pe_imp_rig_resolve(guest_rig, &g_pe1_skeleton, &resolved)) {
         if (why && n) snprintf(why, n, "the rig %s doesn't fit Aya's skeleton", guest_rig && guest_rig->name ? guest_rig->name : "?");
@@ -1011,7 +1257,23 @@ int pe_skin_build(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest_rig,
     for (int i = 0; i < 240; i++) { V3 v = {normals[i][0], normals[i][1], normals[i][2]}; vunit(v, tab[i]); }
     PE_IMP_PROGRESS(prog, "fitting the model", 1, 4);
     frames_fit(src, &a, rig, &fit);
+    char lengths[256] = "";
+    if (opt && opt->proportions) {                                    /* the costume's lengths, then the frame again on them */
+        own_lengths(src, &a, rig, &fit, opt, lengths, sizeof lengths);
+        frames_fit(src, &a, rig, &fit);
+    }
     if (place(src, &a, rig, &fit, out->log, sizeof out->log)) FAIL("fitting failed");
+    if (opt && opt->width) out->narrowest = fit_width(src, &a, &fit, opt->clearance > 0 ? opt->clearance : PE_SKIN_WIDTH_LOOSE);
+    if (opt && opt->bind) {
+        if (bind_joints(&a, &fit)) FAIL("Aya's bone tree could not be read");
+        fit.bind = 1;
+    }
+    out->stretch = fit.stretch;
+    if (opt && opt->width) out->log[0] = 0;                           /* the legs' slimming: replaced by fit_width */
+    if (lengths[0]) {
+        const size_t u = strlen(out->log);
+        snprintf(out->log + u, sizeof out->log - u, "%s%s", u ? "; " : "", lengths);
+    }
     PE_IMP_PROGRESS(prog, "packing the texture", 2, 4);
     if (collect_faces(src, &fit, &fs, &nf)) FAIL("out of memory");
     if (pe_skin_atlas_fit(src, fs, nf, why, n)) goto out;             /* its reason is in `why` */
@@ -1019,6 +1281,14 @@ int pe_skin_build(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest_rig,
     if (!face_pal || pe_skin_build_atlas_4bpp(src, fs, nf, words, pal, face_pal, &out->groups)) FAIL("the texture could not be packed");
     PE_IMP_PROGRESS(prog, "writing the model", 3, 4);
     if (build_model(&a, &fit, fs, nf, face_pal, (const double (*)[3])tab, &raw, out)) FAIL("the model could not be written");
+    if (fit.bind) {
+        const size_t u = strlen(out->log);
+        snprintf(out->log + u, sizeof out->log - u, "%s%d vertices bound across joints", u ? "; " : "", out->bound);
+    }
+    if (fit.width) {
+        const size_t u = strlen(out->log);
+        snprintf(out->log + u, sizeof out->log - u, "%snarrowed to at most %.2f of its width", u ? "; " : "", out->narrowest);
+    }
     if (aya_rows(&a.blob, &rows)) FAIL("Aya's rows could not be read");
     PeImpBlobModel bm = {raw.b, raw.n, 0, a.trailing};
     if (blob_of_rows(&bm, 1, &rows, &out->model)) FAIL("out of memory");
@@ -1059,23 +1329,43 @@ int pe_skin_write(const PeSkinOut *f, const char *folder, char *why, size_t n) {
     return pe_skin_write_files(f, folder, why, n);
 }
 
-static int pe1_pack_and_write(const void *build_ctx, const void *model, const void *rig,
-                              const char *folder, char *log, size_t logn, char *why, size_t n) {
+static int pe1_pack_and_write_with(const void *build_ctx, const void *model, const void *rig, unsigned flags,
+                                   const char *folder, char *log, size_t logn, char *why, size_t n) {
     const PeImpBuild *ctx = (const PeImpBuild *)build_ctx;
     const PeImpPe1Build *pe1 = ctx->host;               /* Aya's data: the PE1 import host's */
     if (!pe1 || !pe1->pe) { snprintf(why, n, "the game gave no Parasite Eve data to build with"); return -1; }
     PeSkinOut f;
-    int rc = pe_skin_build(pe1->pe, (const PeImpModel *)model, (const PeImpRig *)rig,
-                           pe1->normals, ctx->progress, &f, why, n);
+    PeSkinFitOptions opt = {.proportions = !!(flags & PE_WARDROBE_PACK_OWN_PROPORTIONS),
+                            .bind = !!(flags & PE_WARDROBE_PACK_BIND_JOINTS)};
+    if (flags & PE_WARDROBE_PACK_FIT_WIDTH) {                  /* how wide: loose, or PE_COSTUME_WIDTH */
+        const char *setting = getenv(PE_SKIN_WIDTH_ENV);
+        if (pe_skin_width_setting(setting, &opt.width, &opt.clearance)) {
+            snprintf(why, n, "%s=%s: use tight, loose, off or a percentage", PE_SKIN_WIDTH_ENV, setting);
+            return -1;
+        }
+    }
+    int rc = pe_skin_build_with(pe1->pe, (const PeImpModel *)model, (const PeImpRig *)rig, pe1->normals,
+                                flags ? &opt : NULL, ctx->progress, &f, why, n);
     if (rc) return -1;
-    if (log && logn)
-        snprintf(log, logn, "%d vertices, %d texture groups, %d room animations", f.vertices, f.groups, f.room_rows);
+    if (log && logn) {
+        int u = snprintf(log, logn, "%d vertices, %d texture groups, %d room animations; limbs stretched at most %.2fx",
+                         f.vertices, f.groups, f.room_rows, exp(f.stretch));
+        if (f.bound && u > 0 && (size_t)u < logn) u += snprintf(log + u, logn - (size_t)u, "; %d vertices bound across joints", f.bound);
+        if (opt.width && u > 0 && (size_t)u < logn)
+            snprintf(log + u, logn - (size_t)u, "; parts at most %.0f%% wider than Aya's, narrowed to at least %.2f of their width",
+                     100 * (opt.clearance - 1), f.narrowest);
+    }
     rc = pe_skin_write(&f, folder, why, n);
     pe_skin_files_free(&f);
     return rc;
 }
 
+static int pe1_pack_and_write(const void *build_ctx, const void *model, const void *rig,
+                              const char *folder, char *log, size_t logn, char *why, size_t n) {
+    return pe1_pack_and_write_with(build_ctx, model, rig, 0, folder, log, logn, why, n);
+}
+
 void pe1_skin_packer_register(void) {
-    static const PeWardrobeSkinPacker k_pe1_packer = { "pe1", 1, pe1_pack_and_write };
+    static const PeWardrobeSkinPacker k_pe1_packer = { "pe1", 1, pe1_pack_and_write, pe1_pack_and_write_with };
     pe_wardrobe_packer_register(&k_pe1_packer);
 }

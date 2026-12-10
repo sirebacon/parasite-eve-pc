@@ -69,6 +69,7 @@ set(pe_import_core_sources
     import/core/pe_imp_fit.c        # the fit layer: a Model made fit for one use (docs/IMPORT_MODELS.md)
     import/core/pe_imp_bake.c       # colour faces (FF7) baked into texture, for the fit layer and viewers
     import/core/pe_imp_rig.c        # guest rigs on a host's skeleton (joints to bones)
+    import/core/pe_imp_recognise.c  # a person's joints found on any skeleton, and the rig made from them
     import/core/pe_imp_anim.c       # the Animation type: moves with per-frame events
     import/core/pe_imp_sound.c      # the Sound type: bounded PCM
     import/core/pe_imp_song.c       # the Song type: sequenced source music
@@ -917,6 +918,41 @@ if(BUILD_TESTING)
         pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
     target_include_directories(test-mod-pe1-npc-skin PRIVATE import/core pe_wardrobe)
     set_tests_properties(mod-pe1-npc-skin PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
+    # The costume check (phase 1 of the general costume import): made-up models; with PE_TEST_DISC,
+    # Aya against herself and Parasite Eve's own characters as costumes.
+    pe_feature_test(fit-check ${PROJECT_SOURCE_DIR}/tests/pe_mod_fit_check_test.c ${pe_import_sources}
+        pe_wardrobe/adapters/pe1/pe1_fit_check.c
+        pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_aya_layout.c
+        pe_wardrobe/adapters/pe1/pe1_disc_layout.c
+        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
+    target_include_directories(test-mod-fit-check PRIVATE import/core pe_wardrobe)
+    set_tests_properties(mod-fit-check PROPERTIES TIMEOUT 1800)
+    # Skeleton recognition: the canonical tree against the six games' hand rigs; with PE_TEST_DISC,
+    # Aya against g_pe1_skeleton and Parasite Eve's own characters.
+    file(GLOB pe_recognise_guests CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*/*.c)
+    pe_feature_test(recognise ${PROJECT_SOURCE_DIR}/tests/pe_mod_recognise_test.c ${pe_import_sources} ${pe_recognise_guests}
+        pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_aya_layout.c
+        pe_wardrobe/adapters/pe1/pe1_disc_layout.c
+        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
+    file(GLOB pe_recognise_guest_dirs LIST_DIRECTORIES true ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*)
+    target_include_directories(test-mod-recognise PRIVATE import/core pe_wardrobe ${pe_recognise_guest_dirs})
+    set_tests_properties(mod-recognise PROPERTIES TIMEOUT 1800)
+    # The costume's own proportions: Parasite Eve's characters as imported models, fitted rigid and
+    # with their own bone lengths, both measured by the check. Needs PE_TEST_DISC.
+    pe_feature_test(proportions ${PROJECT_SOURCE_DIR}/tests/pe_mod_proportions_test.c ${pe_import_sources}
+        pe_wardrobe/adapters/pe1/pe1_fit_check.c
+        pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_aya_layout.c
+        pe_wardrobe/adapters/pe1/pe1_disc_layout.c
+        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
+    target_include_directories(test-mod-proportions PRIVATE import/core pe_wardrobe)
+    target_compile_definitions(test-mod-proportions PRIVATE "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+    set_tests_properties(mod-proportions PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
+    # The own-proportions costume build beside the first: its target, folder and name, and the option
+    # reaching the game's packer. No discs.
+    pe_feature_test(skin-variant ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_variant_test.c ${pe_import_sources}
+        pe_wardrobe/pe_skin_target.c pe_wardrobe/pe_wardrobe_game.c)
+    target_include_directories(test-mod-skin-variant PRIVATE import/core pe_wardrobe)
+    target_compile_definitions(test-mod-skin-variant PRIVATE "PE_TEST_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/skin-variant\"")
     if(TARGET pe_download_json AND TARGET pe_download_zip)
         # F1 > Import's scan and build, then the Wardrobe's pack reader loading the result.
         pe_feature_test(import-flow ${PROJECT_SOURCE_DIR}/tests/pe_mod_import_flow_test.c ${pe_import_sources}
