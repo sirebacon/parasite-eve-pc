@@ -27,6 +27,10 @@ extern const PeImpReader g_re3_emd_pc, g_re3_emd_ps1, g_re3_room_anims_ps1, g_re
 PeImpAnimation *re3_moves(const uint8_t *data, uint32_t size, uint32_t emr, uint32_t edd, uint32_t edd_end, uint32_t kf_end);
 /* a one-bone Model of the MD2 block at md2 and the 8-bit TIM at tim (pe_src_re3_objects.c); 0 or -1 */
 int re3_md2_model(const uint8_t *data, uint32_t size, uint32_t md2, uint32_t tim, PeImpModel *m);
+/* pe_src_re3_md2.c: a room object's mesh (its header at mesh, which gives the MD2 block) or, with
+ * mesh RE3_NO_MESH, the MD2 block at md2 itself, with the 8-bit TIM at tim, as a one-bone model. */
+#define RE3_NO_MESH 0xFFFFFFFFu
+int re3_object_parse(const uint8_t *data, uint32_t size, uint32_t mesh, uint32_t md2, uint32_t tim, PeImpModel *m);
 extern const PeImpReader g_re3_player_moves_ps1, g_re3_weapons_ps1, g_re3_effects_ps1, g_re3_core_effects_ps1;
 extern const PeImpEnemyProfile g_re3_nemesis, g_re3_zombie, g_re3_cerberus, g_re3_hunter, g_re3_spider,
     g_re3_drain_deimos;

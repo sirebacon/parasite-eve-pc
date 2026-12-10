@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "56fec0a90e56eeffe1de6a87371868a904f809ab4afecd35861709ef9ed46940"
+      "sha256": "64fc59e2f5dde299407d0f09e5af35f350198a76fbec6be4880d96eac5b375a0"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4714,7 +4714,7 @@
     },
     {
       "path": "mods/pe_src_re3/pe_src_re3.h",
-      "sha256": "2e3ff89422a0709d3d53188edf6dbf07ac1b82abc2d9fd4d0eae26a4b901f4a3"
+      "sha256": "51f091a6899a9247c5e07a6bebc36e96d1f4a46d7743947b519f81473df15ddf"
     },
     {
       "path": "mods/pe_src_re3/pe_src_re3_pld.c",
@@ -4822,7 +4822,7 @@
     },
     {
       "path": "mods/pe_src_re3/pe_src_re3_objects.c",
-      "sha256": "91a8df0e994bbc61b6f5565ed5ecdea74358b20721eb1ca6a93a99364c9c93dc"
+      "sha256": "1593451e0cc727ea465e5ffa16fa43a9184a0f8702edf4043b5ab95a14ebffd2"
     },
     {
       "path": "mods/pe_src_re1/pe_src_re1_objects.c",
@@ -4830,11 +4830,11 @@
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_rbj.c",
-      "sha256": "271a4f183de0358e396f6889e2c354d8e42a60fec00e9d78cad6bef34d1591d6"
+      "sha256": "a8cfbedb5eeb8e63f365d76af8815eb12984cbbb2b794830c4f64dae48592a6c"
     },
     {
       "path": "mods/pe_src_re1/pe_src_re1_anims.c",
-      "sha256": "60d9d73390a38b845387313a92efdd2ca25a5096922c831ea2d1e4c7359966f7"
+      "sha256": "9d1107abaa48b81959fb8072356ca7cf24e36f7aaee1c29aca562e077631602f"
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2_emd.c",
@@ -5375,6 +5375,18 @@
     {
       "path": "mods/pe_import/rooms/pe_import_rooms.h",
       "sha256": "d78fe401c4e62a2e54c2ef2e1fa3bd622856a2d8675806d42b485f84ac0021cf"
+    },
+    {
+      "path": "mods/pe_src_re1/pe_src_re1_moves.c",
+      "sha256": "d31c4a92bb672b61af68a02f9b4be7e31286c84fc7dc3e8c520ba567094f8405"
+    },
+    {
+      "path": "mods/pe_src_re2/pe_src_re2_moves.c",
+      "sha256": "7c3908a8bb9d6dc31aa5c822de75b547efb36aac0772ce6c0a4907963894f8e4"
+    },
+    {
+      "path": "mods/pe_src_re3/pe_src_re3_md2.c",
+      "sha256": "51997e1d6106a85dbcfb2b180e7916f3353e92f9ddeb4b1abcd5811af46a589b"
     }
   ]
 }
