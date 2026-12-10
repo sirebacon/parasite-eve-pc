@@ -12,6 +12,16 @@ if(NOT PE_PS5_GAME)
 endif()
 set(PE_MOD_LIST ${pe_default_mods} CACHE STRING "Mods built into the game (folder names)")
 
+# RE-Play: playing imported games, and importing what only that needs (rooms, room logic, doors,
+# items, audio, movies). OFF builds Model Import alone: costumes and enemies from the other games'
+# discs, nothing that plays their rooms. ON keeps every current feature.
+option(PE_RE_PLAY "Build RE-Play: play imported games and import their rooms, audio and movies" ON)
+if(PE_RE_PLAY)
+    add_compile_definitions(PE_RE_PLAY=1)
+else()
+    list(REMOVE_ITEM PE_MOD_LIST pe_re_play)
+endif()
+
 # Off: a release holds no translated files. Players add .pelang packs themselves (lang/ beside the
 # game, or F1 > Language > Add a translation). ON compiles the languages submitted under
 # localization/ into lang/ beside the game, for work on them.
@@ -208,6 +218,9 @@ foreach(mod IN LISTS pe_enabled_mods)
     elseif(mod STREQUAL "pe_import")
         file(GLOB mod_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_import/*.c)
         list(APPEND pe_mod_sources ${mod_files} pe_import/hosts/pe1/import_host_pe1.c)   # the menu, then its PE1 adapter
+        if(PE_RE_PLAY)
+            list(APPEND pe_mod_sources pe_import/rooms/pe_import_rooms.c)   # F1 > Import > Rooms
+        endif()
     else()
         file(GLOB mod_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${mod}/*.c)
         list(APPEND pe_mod_sources ${mod_files})
@@ -807,6 +820,9 @@ if(BUILD_TESTING)
     # tests/pe_null_host.c and the test's backend are the whole host contract.
     file(GLOB pe_host_free_guests CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*/*.c)
     file(GLOB pe_host_free_import CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_import/*.c)
+    if(PE_RE_PLAY)
+        list(APPEND pe_host_free_import ${CMAKE_CURRENT_SOURCE_DIR}/pe_import/rooms/pe_import_rooms.c)
+    endif()
     add_executable(test-host-free-link ${PROJECT_SOURCE_DIR}/tests/pe_host_free_link_test.c
         ${PROJECT_SOURCE_DIR}/tests/pe_null_host.c ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
         ${pe_import_core_sources} ${pe_host_free_guests}

@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "b49b012290e885ef181936debe3b4b2a3898e6d300be3179fc746cee6bfd25d2"
+      "sha256": "56fec0a90e56eeffe1de6a87371868a904f809ab4afecd35861709ef9ed46940"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4634,7 +4634,7 @@
     },
     {
       "path": "mods/pe_import/pe_import.c",
-      "sha256": "093a4d013f4f337874a18a40c9a2fc79b28af277e78677593155e94fe16a8a2a"
+      "sha256": "6e9e75126d5f71f6ab4dc368ff6a6a8e39f09b5cc30776055610c8c39e4e44b8"
     },
     {
       "path": "mods/pe_import/pe_import.h",
@@ -4934,7 +4934,7 @@
     },
     {
       "path": "mods/pe_import/hosts/pe1/import_host_pe1.c",
-      "sha256": "4c99bd4c7d898b93c6ccd81db7f0c0685e7bc91094b39956b33df16b1003ea53"
+      "sha256": "036d696c28da62430b48e02bf4b45207004ed406b1fb258ff59b28f7f8f4af38"
     },
     {
       "path": "mods/pe_import/import_host.h",
@@ -5367,6 +5367,14 @@
     {
       "path": "mods/import/core/pe_imp_world_types.c",
       "sha256": "dfa8845d25aa4d2fe2e7af7ae61b775b77946872514017ac12a68d9ad9e72d09"
+    },
+    {
+      "path": "mods/pe_import/rooms/pe_import_rooms.c",
+      "sha256": "829b784c88ea9877f4fd85821c7b92d3ec3269b9553f9087d0e33995c60096d9"
+    },
+    {
+      "path": "mods/pe_import/rooms/pe_import_rooms.h",
+      "sha256": "d78fe401c4e62a2e54c2ef2e1fa3bd622856a2d8675806d42b485f84ac0021cf"
     }
   ]
 }
