@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "pe_imp.h"
+#include "pe_imp_world.h"
 #include "pe_imp_internal.h"
 #include "pe_imp_logic.h"
 #include "pe_imp_room.h"
@@ -2349,6 +2350,7 @@ static void test_re2_rig_mapping(void) {
 }
 
 int main(int argc, char **argv) {
+    pe_imp_world_types_register();   /* the room types a scan stores (pe_imp_world.h) */
     if (argc == 3 && !strcmp(argv[1], "--host-store")) return re_headless_smoke(argv[2], 0) != 0;
     test_re2_rig_mapping();
     test_title_switcher();

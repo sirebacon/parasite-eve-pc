@@ -27,8 +27,6 @@
 
 #include "pe_imp_disc_pool.h"
 #include "pe_imp_internal.h"
-#include "pe_imp_logic.h"
-#include "pe_imp_pictures.h"
 #include "pe_imp_scan_mt.h"
 
 #define MAX_ITEMS 4096
@@ -61,6 +59,25 @@ int pe_imp_mkdirs(const char *path) {
 typedef struct { uint32_t type; char id[PE_IMP_ID_MAX], name[PE_IMP_NAME_MAX]; void *obj; int storage; } Item;
 struct PeImpSink { Item item[MAX_ITEMS]; int items, objects, index_only; };
 
+/* ---- asset types the core doesn't know: registered by the part that owns them ---- */
+#define MAX_TYPE_OPS 16
+static const PeImpTypeOps *s_type_ops[MAX_TYPE_OPS];
+static int s_type_opss;
+
+int pe_imp_add_type(const PeImpTypeOps *ops) {
+    if (!ops || !ops->type || (ops->type & (ops->type - 1)) || !ops->load_folder) return -1;
+    for (int i = 0; i < s_type_opss; i++)
+        if (s_type_ops[i]->type == ops->type) return s_type_ops[i] == ops ? 0 : -1;
+    if (s_type_opss == MAX_TYPE_OPS) return -1;
+    s_type_ops[s_type_opss++] = ops;
+    return 0;
+}
+
+static const PeImpTypeOps *type_ops(uint32_t type) {
+    for (int i = 0; i < s_type_opss; i++) if (s_type_ops[i]->type == type) return s_type_ops[i];
+    return NULL;
+}
+
 static unsigned schema_version(uint32_t type) {
     switch (type) {
     case PE_IMP_MODEL: return PE_IMP_MODEL_VERSION;
@@ -68,12 +85,10 @@ static unsigned schema_version(uint32_t type) {
     case PE_IMP_SONG: return PE_IMP_SONG_VERSION;
     case PE_IMP_IMAGESET: return PE_IMP_IMAGESET_VERSION;
     case PE_IMP_ANIMATION: return PE_IMP_ANIMATION_VERSION;
-    case PE_IMP_ROOMLOGIC: return PE_IMP_ROOMLOGIC_VERSION;
-    case PE_IMP_DOORSCENE: return PE_IMP_DOORSCENE_VERSION;
-    case PE_IMP_ITEMTABLE: return PE_IMP_ITEMTABLE_VERSION;
-    case PE_IMP_MOVIE: return PE_IMP_MOVIE_VERSION;
-    case PE_IMP_PICTURES: return PE_IMP_PICTURES_VERSION;
-    default: return 0;
+    default: {
+        const PeImpTypeOps *t = type_ops(type);
+        return t ? t->version : 0;
+    }
     }
 }
 
@@ -95,7 +110,8 @@ static void free_obj(uint32_t type, void *obj) {
     if (!obj) return;
     if (type == PE_IMP_MODEL) pe_imp_model_free(obj);
     if (type == PE_IMP_ANIMATION) pe_imp_animation_free(obj);
-    if (type == PE_IMP_MOVIE) { pe_imp_movie_free(obj); return; }
+    const PeImpTypeOps *t = type_ops(type);
+    if (t && t->free_obj) { t->free_obj(obj); return; }
     free(obj);
 }
 
@@ -1375,17 +1391,16 @@ static int load_legacy_folder(const char *root, const char *game, const Source *
     case PE_IMP_SOUND: return pe_imp_sound_load(folder, (PeImpSound **)obj_out, why, n);
     case PE_IMP_SONG: return pe_imp_song_load(folder, (PeImpSong **)obj_out, why, n);
     case PE_IMP_IMAGESET: return pe_imp_imageset_load(folder, (PeImpImageSet **)obj_out, why, n);
-    case PE_IMP_ROOMLOGIC: return pe_imp_logic_load(folder, (PeImpRoomLogic **)obj_out, why, n);
-    case PE_IMP_DOORSCENE: return pe_imp_door_load(folder, (PeImpRoomLogic **)obj_out, why, n);
-    case PE_IMP_ITEMTABLE: return pe_imp_items_load(folder, (PeImpRoomLogic **)obj_out, why, n);
-    case PE_IMP_MOVIE: return pe_imp_movie_load(folder, (PeImpMovie **)obj_out, why, n);
-    case PE_IMP_PICTURES: return pe_imp_pictures_load(folder, (PeImpRoomLogic **)obj_out, why, n);
-    default: return -1;
+    default: {
+        const PeImpTypeOps *t = type_ops(type);
+        if (t) return t->load_folder(folder, obj_out, why, n);
+        if (why && n) snprintf(why, n, "no loader for %s assets in this build", pe_imp_type_name(type));
+        return -1;
+    }
     }
 }
 
-static int catalog_load_obj(const char *root, const char *asset_id, uint32_t type,
-                            void **obj_out, char *why, size_t n) {
+int pe_imp_catalog_load(const char *root, const char *asset_id, uint32_t type, void **obj_out, char *why, size_t n) {
     char game[16] = "", cat_path[PE_IMP_PATH_MAX];
     const char *colon = strchr(asset_id, ':');
     *obj_out = NULL;
@@ -1411,7 +1426,8 @@ static int catalog_load_obj(const char *root, const char *asset_id, uint32_t typ
     }
 
     qsort(e->src, (size_t)e->srcs, sizeof *e->src, src_cmp);
-    if (type != PE_IMP_MOVIE) {
+    const PeImpTypeOps *t = type_ops(type);
+    if (!t || !t->prefer) {
         for (int i = 0; i < e->srcs; i++) {
             const Source *src = &e->src[i];
             if (!decode_from_disc(game, src, type, obj_out, i == 0 ? why : NULL, i == 0 ? n : 0))
@@ -1422,116 +1438,36 @@ static int catalog_load_obj(const char *root, const char *asset_id, uint32_t typ
         return -1;
     }
 
-    /* Movies: check all sources and prefer one with STR frame numbers / timed audio sectors. */
-    PeImpMovie *best = NULL;
+    /* A type that ranks its copies (movies: one with STR frame numbers or timed audio sectors
+     * wins): every source is read and the best kept. */
+    void *best = NULL;
     int rc = -1;
     for (int i = 0; i < e->srcs; i++) {
         const Source *src = &e->src[i];
-        void *raw = NULL;
-        if (decode_from_disc(game, src, PE_IMP_MOVIE, &raw, rc ? why : NULL, rc ? n : 0) &&
-            load_legacy_folder(root, game, src, PE_IMP_MOVIE, &raw, rc ? why : NULL, rc ? n : 0))
+        void *candidate = NULL;
+        if (decode_from_disc(game, src, type, &candidate, rc ? why : NULL, rc ? n : 0) &&
+            load_legacy_folder(root, game, src, type, &candidate, rc ? why : NULL, rc ? n : 0))
             continue;
-        PeImpMovie *candidate = (PeImpMovie *)raw;
-        if (!best || candidate->frame_number || (candidate->frame_sector && !best->frame_sector)) {
-            pe_imp_movie_free(best);
+        if (!best || t->prefer(best, candidate)) {
+            free_obj(type, best);
             best = candidate;
         } else {
-            pe_imp_movie_free(candidate);
+            free_obj(type, candidate);
         }
         rc = 0;
-        if (best->frame_number) break;
+        if (t->complete && t->complete(best)) break;
     }
     *obj_out = best;
     return rc;
 }
 
-int pe_imp_catalog_model(const char *root, const char *id, PeImpModel *model, char *why, size_t n) {
-    void *obj = NULL;
-    memset(model, 0, sizeof *model);
-    if (catalog_load_obj(root, id, PE_IMP_MODEL, &obj, why, n)) return -1;
-    *model = *(PeImpModel *)obj;
-    free(obj);
-    return 0;
-}
-
-int pe_imp_catalog_animation(const char *root, const char *id, PeImpAnimation *a, char *why, size_t n) {
-    void *obj = NULL;
-    memset(a, 0, sizeof *a);
-    if (catalog_load_obj(root, id, PE_IMP_ANIMATION, &obj, why, n)) return -1;
-    *a = *(PeImpAnimation *)obj;
-    free(obj);
-    return 0;
-}
-
-int pe_imp_catalog_sound(const char *root, const char *id, PeImpSound **out, char *why, size_t n) {
-    void *obj = NULL;
-    *out = NULL;
-    if (catalog_load_obj(root, id, PE_IMP_SOUND, &obj, why, n)) return -1;
-    *out = (PeImpSound *)obj;
-    return 0;
-}
-
-int pe_imp_catalog_song(const char *root, const char *id, PeImpSong **out, char *why, size_t n) {
-    void *obj = NULL;
-    *out = NULL;
-    if (catalog_load_obj(root, id, PE_IMP_SONG, &obj, why, n)) return -1;
-    *out = (PeImpSong *)obj;
-    return 0;
-}
-
-int pe_imp_catalog_imageset(const char *root, const char *id, PeImpImageSet **out, char *why, size_t n) {
-    void *obj = NULL;
-    *out = NULL;
-    if (catalog_load_obj(root, id, PE_IMP_IMAGESET, &obj, why, n)) return -1;
-    *out = (PeImpImageSet *)obj;
-    return 0;
-}
-
-int pe_imp_catalog_roomlogic(const char *root, const char *id, PeImpRoomLogic **out, char *why, size_t n) {
-    void *obj = NULL;
-    *out = NULL;
-    if (catalog_load_obj(root, id, PE_IMP_ROOMLOGIC, &obj, why, n)) return -1;
-    *out = (PeImpRoomLogic *)obj;
-    return 0;
-}
-
-int pe_imp_catalog_doorscene(const char *root, const char *id, PeImpRoomLogic **out, char *why, size_t n) {
-    void *obj = NULL;
-    *out = NULL;
-    if (catalog_load_obj(root, id, PE_IMP_DOORSCENE, &obj, why, n)) return -1;
-    *out = (PeImpRoomLogic *)obj;
-    return 0;
-}
-
-int pe_imp_catalog_itemtable(const char *root, const char *id, PeImpRoomLogic **out, char *why, size_t n) {
-    void *obj = NULL;
-    *out = NULL;
-    if (catalog_load_obj(root, id, PE_IMP_ITEMTABLE, &obj, why, n)) return -1;
-    *out = (PeImpRoomLogic *)obj;
-    return 0;
-}
-
-int pe_imp_catalog_movie(const char *root, const char *id, PeImpMovie **out, char *why, size_t n) {
-    void *obj = NULL;
-    *out = NULL;
-    if (catalog_load_obj(root, id, PE_IMP_MOVIE, &obj, why, n)) return -1;
-    *out = (PeImpMovie *)obj;
-    return 0;
-}
-
-int pe_imp_catalog_movie_open(const char *root, const char *asset_id,
-                              uint32_t start_sector, uint32_t last_number,
-                              unsigned xa_file, unsigned xa_channel,
-                              PeImpMovieStream **out, char *why, size_t n) {
-    *out = NULL;
-    if (!root || !asset_id) {
-        if (why && n) snprintf(why, n, "invalid catalog movie request");
-        return -1;
-    }
+/* Each copy of a catalog asset that sits on a disc this catalog knows, best first. */
+int pe_imp_catalog_disc_sources(const char *root, const char *asset_id, uint32_t type,
+                                PeImpDiscSource *out, int max, char *why, size_t n) {
     char game[16] = "", cat_path[PE_IMP_PATH_MAX];
-    const char *colon = strchr(asset_id, ':');
-    if (!colon || colon == asset_id || (size_t)(colon - asset_id) >= sizeof game) {
-        if (why && n) snprintf(why, n, "%s is not a <game>:<id> asset ID", asset_id);
+    const char *colon = asset_id ? strchr(asset_id, ':') : NULL;
+    if (!root || !colon || colon == asset_id || (size_t)(colon - asset_id) >= sizeof game) {
+        if (why && n) snprintf(why, n, "%s is not a <game>:<id> asset ID", asset_id ? asset_id : "(null)");
         return -1;
     }
     memcpy(game, asset_id, (size_t)(colon - asset_id));
@@ -1546,53 +1482,63 @@ int pe_imp_catalog_movie_open(const char *root, const char *asset_id,
         if (why && n) snprintf(why, n, "%s is not in the catalog: scan its disc first", asset_id);
         return -1;
     }
-    if (strcmp(e->type, pe_imp_type_name(PE_IMP_MOVIE))) {
-        if (why && n) snprintf(why, n, "%s is a %s, expected Movie", asset_id, e->type);
+    if (strcmp(e->type, pe_imp_type_name(type))) {
+        if (why && n) snprintf(why, n, "%s is a %s, expected %s", asset_id, e->type, pe_imp_type_name(type));
         return -1;
     }
     qsort(e->src, (size_t)e->srcs, sizeof *e->src, src_cmp);
-
-    int tried_disc_str = 0;
-    for (int i = 0; i < e->srcs; i++) {
+    int count = 0;
+    for (int i = 0; i < e->srcs && count < max; i++) {
         const Source *src = &e->src[i];
         if (!src->image[0] || !src->path[0]) continue;
         const char *disc_file = discmap_find(&s_cached.discs, src->image);
         if (!disc_file) continue;
-        PeImpDisc *d = pe_imp_disc_open(disc_file, NULL, 0);
-        if (!d) continue;
-        int file_idx = pe_imp_disc_find(d, src->path);
-        PeImpDiscStrInfo info;
-        if (file_idx < 0 || pe_imp_disc_str_info(d, file_idx, &info, NULL, 0)) {
-            pe_imp_disc_close(d);
-            continue;
-        }
-        tried_disc_str = 1;
-        PeImpMovieStream *s = pe_imp_movie_stream_from_disc(d, &info, start_sector, last_number,
-                                                            xa_file, xa_channel, why, n);
-        if (s) {
-            *out = s;
-            return 0;
-        }
-        pe_imp_disc_close(d);
+        snprintf(out[count].disc_file, sizeof out[count].disc_file, "%s", disc_file);
+        snprintf(out[count].path, sizeof out[count].path, "%s", src->path);
+        count++;
     }
-    if (tried_disc_str) return -1;
+    return count;
+}
 
-    PeImpMovie *legacy = NULL;
-    if (pe_imp_catalog_movie(root, asset_id, &legacy, why, n)) return -1;
-    PeImpMovieStream *s = pe_imp_movie_stream_from_movie(legacy, start_sector, last_number,
-                                                         xa_file, xa_channel, why, n);
-    if (!s) {
-        pe_imp_movie_free(legacy);
-        return -1;
-    }
-    *out = s;
+int pe_imp_catalog_model(const char *root, const char *id, PeImpModel *model, char *why, size_t n) {
+    void *obj = NULL;
+    memset(model, 0, sizeof *model);
+    if (pe_imp_catalog_load(root, id, PE_IMP_MODEL, &obj, why, n)) return -1;
+    *model = *(PeImpModel *)obj;
+    free(obj);
     return 0;
 }
 
-int pe_imp_catalog_pictures(const char *root, const char *id, PeImpRoomLogic **out, char *why, size_t n) {
+int pe_imp_catalog_animation(const char *root, const char *id, PeImpAnimation *a, char *why, size_t n) {
+    void *obj = NULL;
+    memset(a, 0, sizeof *a);
+    if (pe_imp_catalog_load(root, id, PE_IMP_ANIMATION, &obj, why, n)) return -1;
+    *a = *(PeImpAnimation *)obj;
+    free(obj);
+    return 0;
+}
+
+int pe_imp_catalog_sound(const char *root, const char *id, PeImpSound **out, char *why, size_t n) {
     void *obj = NULL;
     *out = NULL;
-    if (catalog_load_obj(root, id, PE_IMP_PICTURES, &obj, why, n)) return -1;
-    *out = (PeImpRoomLogic *)obj;
+    if (pe_imp_catalog_load(root, id, PE_IMP_SOUND, &obj, why, n)) return -1;
+    *out = (PeImpSound *)obj;
     return 0;
 }
+
+int pe_imp_catalog_song(const char *root, const char *id, PeImpSong **out, char *why, size_t n) {
+    void *obj = NULL;
+    *out = NULL;
+    if (pe_imp_catalog_load(root, id, PE_IMP_SONG, &obj, why, n)) return -1;
+    *out = (PeImpSong *)obj;
+    return 0;
+}
+
+int pe_imp_catalog_imageset(const char *root, const char *id, PeImpImageSet **out, char *why, size_t n) {
+    void *obj = NULL;
+    *out = NULL;
+    if (pe_imp_catalog_load(root, id, PE_IMP_IMAGESET, &obj, why, n)) return -1;
+    *out = (PeImpImageSet *)obj;
+    return 0;
+}
+

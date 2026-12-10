@@ -400,6 +400,29 @@ int pe_imp_catalog_animation(const char *root, const char *asset_id, PeImpAnimat
 int pe_imp_catalog_sound(const char *root, const char *asset_id, PeImpSound **sound, char *why, size_t n);
 int pe_imp_catalog_song(const char *root, const char *asset_id, PeImpSong **song, char *why, size_t n);
 int pe_imp_catalog_imageset(const char *root, const char *asset_id, PeImpImageSet **set, char *why, size_t n);
+/* Any asset from the store: the decoded object of that type (the caller owns it), from its first
+ * copy that loads, or the best one when its type ranks copies. */
+int pe_imp_catalog_load(const char *root, const char *asset_id, uint32_t type, void **obj, char *why, size_t n);
+/* Each copy of an asset on a disc image the catalog knows, best first: up to max, the count
+ * (0: none on a known disc), or -1 if the asset isn't in the catalog as that type. */
+typedef struct PeImpDiscSource { char disc_file[PE_IMP_PATH_MAX], path[128]; } PeImpDiscSource;
+int pe_imp_catalog_disc_sources(const char *root, const char *asset_id, uint32_t type,
+                                PeImpDiscSource *out, int max, char *why, size_t n);
+/* Asset types outside the core (model, animation, sound, song, image set) are registered by the
+ * part of the build that owns them, so the store names none of them: its schema version (stored
+ * with the catalog; a type no part registered isn't stored), how an extracted folder loads, how an
+ * object is freed (NULL: free()), and, for a type with several copies of one asset, which copy
+ * wins (prefer: 1 if b beats a) and when to stop looking (complete). */
+typedef struct PeImpTypeOps {
+    uint32_t type;
+    unsigned version;
+    int (*load_folder)(const char *folder, void **out, char *why, size_t n);
+    void (*free_obj)(void *obj);
+    int (*prefer)(const void *a, const void *b);
+    int (*complete)(const void *best);
+} PeImpTypeOps;
+/* 0, or -1 if refused (a second, different registration of a type). Registering again is fine. */
+int pe_imp_add_type(const PeImpTypeOps *ops);
 /* Lookups keep the catalog they read, per thread, until its file changes; a thread that's done
  * looking things up (a worker about to end) lets its copy go. */
 void pe_imp_catalog_release(void);

@@ -16,8 +16,15 @@
 #include "pe_imp.h"
 #include "pe_imp_enemy.h"
 #include "pe_imp_json.h"
+#if PE_RE_PLAY
 #include "pe_imp_logic.h"
 #include "pe_imp_pictures.h"
+#else                                  /* a build without RE-Play stores none of these types */
+#define PE_IMP_ROOMLOGIC_VERSION 0
+#define PE_IMP_DOORSCENE_VERSION 0
+#define PE_IMP_ITEMTABLE_VERSION 0
+#define PE_IMP_PICTURES_VERSION 0
+#endif
 #include "pe_import.h"
 #include "pe_mod_api.h"
 
