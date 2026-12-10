@@ -917,6 +917,15 @@ if(BUILD_TESTING)
         pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
     target_include_directories(test-mod-pe1-npc-skin PRIVATE import/core pe_wardrobe)
     set_tests_properties(mod-pe1-npc-skin PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
+    # The costume check (phase 1 of the general costume import): made-up models; with PE_TEST_DISC,
+    # Aya against herself and Parasite Eve's own characters as costumes.
+    pe_feature_test(fit-check ${PROJECT_SOURCE_DIR}/tests/pe_mod_fit_check_test.c ${pe_import_sources}
+        pe_wardrobe/adapters/pe1/pe1_fit_check.c
+        pe_wardrobe/adapters/pe1/pe1_npc_skin.c pe_wardrobe/adapters/pe1/pe1_aya_layout.c
+        pe_wardrobe/adapters/pe1/pe1_disc_layout.c
+        pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
+    target_include_directories(test-mod-fit-check PRIVATE import/core pe_wardrobe)
+    set_tests_properties(mod-fit-check PROPERTIES TIMEOUT 1800)
     if(TARGET pe_download_json AND TARGET pe_download_zip)
         # F1 > Import's scan and build, then the Wardrobe's pack reader loading the result.
         pe_feature_test(import-flow ${PROJECT_SOURCE_DIR}/tests/pe_mod_import_flow_test.c ${pe_import_sources}
