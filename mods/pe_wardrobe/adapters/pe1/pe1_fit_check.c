@@ -48,26 +48,47 @@ static int mesh_parent(const PeImpMd *md, const int *parent, int part) {
     return -1;
 }
 
-/* How far part p's vertices near its joint are from part q: the farthest of the band's nearest
- * distances. -1 when there is nothing to measure. */
+static int in_part(const PeImpPtab *t, int v) { return v >= t->vs && v < t->vs + t->vc; }
+
+/* Marks q's surface: q's vertices, and every corner of a face with a corner on q (a face across a
+ * joint stretches as it bends, so what it reaches is joined to q). */
+static void mark_surface(const PeImpMd *md, int q, uint8_t *mark) {
+    const PeImpPtab *t = &md->ptab[q];
+    memset(mark, 0, (size_t)md->verts + 1);
+    for (int v = t->vs; v < t->vs + t->vc && v < md->verts; v++) mark[v] = 1;
+    for (int i = 0; i < md->pk[0] + md->pk[1] && i < md->nd; i++) {
+        const int corners = i < md->pk[0] ? 4 : 3;
+        int on = 0;
+        for (int k = 0; k < corners; k++) on |= in_part(t, md->D[i].idx[k]);
+        if (on)
+            for (int k = 0; k < corners; k++) if (md->D[i].idx[k] < md->verts) mark[md->D[i].idx[k]] = 1;
+    }
+}
+
+/* How far part p's vertices near its joint are from part q's surface (mark_surface): the farthest
+ * of the band's nearest distances. -1 when there is nothing to measure. */
 static double joint_gap(const PeImpMd *md, const Posed *ps, int p, int q) {
-    const PeImpPtab *a = &md->ptab[p], *b = &md->ptab[q];
+    const PeImpPtab *a = &md->ptab[p];
     const double *j = ps->pos[p];
     double reach = 0, worst = -1;
     if (!ps->has[p]) return -1;
+    uint8_t *mark = malloc((size_t)md->verts + 1);
+    if (!mark) return -1;
+    mark_surface(md, q, mark);
     for (int i = a->vs; i < a->vs + a->vc && i < md->verts; i++)
         if (ps->valid[i]) { const double d = dist(ps->w[i], j); if (d > reach) reach = d; }
-    if (reach <= 0) return -1;
+    if (reach <= 0) { free(mark); return -1; }
     for (int i = a->vs; i < a->vs + a->vc && i < md->verts; i++) {
         if (!ps->valid[i] || dist(ps->w[i], j) > BAND * reach) continue;
         double best = -1;
-        for (int k = b->vs; k < b->vs + b->vc && k < md->verts; k++) {
-            if (!ps->valid[k]) continue;
+        for (int k = 0; k < md->verts; k++) {
+            if (!mark[k] || !ps->valid[k]) continue;
             const double d = dist(ps->w[i], ps->w[k]);
             if (best < 0 || d < best) best = d;
         }
         if (best > worst) worst = best;
     }
+    free(mark);
     return worst;
 }
 

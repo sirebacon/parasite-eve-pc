@@ -12,6 +12,7 @@ typedef struct {
     PeImpBuf model, texture, day[8], rooms, meta;
     int vertices, quads, tris, groups, room_rows;
     double stretch;          /* the most a limb part was stretched along its bone to fit, |log k| (0: none) */
+    int bound;               /* vertices bound across a joint to the bone beyond it (PeSkinFitOptions.bind) */
     char log[512];
 } PeSkinOut;
 
@@ -30,6 +31,11 @@ typedef struct {
      * kept (each leg's thigh and shin share her leg's length), so she stands on the floor. */
     int proportions;
     double min, max;      /* each length within these shares of Aya's (0: 0.7 and 1.4) */
+    /* 1: vertices are bound across joints (stage 5). A part's vertices past a joint go to the bone
+     * beyond it, so the faces between them stretch as Aya bends instead of the parts opening:
+     * elbows and knees both ways, a forearm's or shin's end onto the hand or foot, and the top of an
+     * upper arm or thigh onto the body. The renderer draws a face from vertices on any bones. */
+    int bind;
 } PeSkinFitOptions;
 int pe_skin_build_with(PeImpPe *pe, const PeImpModel *src, const PeImpRig *rig, const int16_t (*normals)[4],
                        const PeSkinFitOptions *opt, const PeImpProgress *prog, PeSkinOut *out, char *why, size_t n);

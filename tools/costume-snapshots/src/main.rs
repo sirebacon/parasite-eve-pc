@@ -2,12 +2,12 @@
 //!
 //! Input: a folder of triangle dumps written by the proportions test
 //! (`PE_SNAP=<folder> ctest -R mod-proportions`, with `PE_TEST_DISC` set):
-//!   aya_idle.tri, aya_hold.tri, <character>_{rigid,own}_{idle,hold}.tri
+//!   aya_idle.tri, aya_hold.tri, <character>_{rigid,own[,bound]}_{idle,hold}.tri
 //! each line `t ax ay az bx by bz cx cy cz`, a triangle in world space (y grows down).
 //!
-//! Output: <character>.png per character: Aya, today's fit (stretched to Aya) and the costume's
-//! own proportions, standing (top row) and with Aya's hands together (bottom row). Flat shaded,
-//! untextured; one scale per sheet so the three can be compared.
+//! Output: <character>.png per character: Aya, today's fit (stretched to Aya), the costume's own
+//! proportions and, when dumped, those with its vertices bound across joints; standing (top row)
+//! and with Aya's hands together (bottom row). Flat shaded, untextured; one scale per sheet.
 //!
 //!   costume-snapshots <dumps> <out> [--yaw DEGREES] [--only name,name]
 
@@ -107,18 +107,28 @@ fn title_case(name: &str) -> String {
     out
 }
 
-/// One character's sheet: three columns (Aya, rigid, own) by two rows (idle, hold).
+/// The columns a sheet can have, in order: Aya, then each fit whose dumps are there.
+const ALL_COLS: [(&str, &str, [u8; 3]); 4] = [
+    ("aya", "Aya", [205, 120, 120]),
+    ("rigid", "Today: stretched to Aya", [150, 165, 190]),
+    ("own", "Own proportions", [140, 190, 150]),
+    ("bound", "Own, joints bound", [200, 170, 110]),
+];
+
+/// One character's sheet: a column for Aya and each fit dumped (rigid, own, bound) by two rows
+/// (idle, hold).
 fn sheet(dir: &Path, name: &str, yaw: f64) -> Result<Canvas, String> {
-    const COLS: [(&str, &str, [u8; 3]); 3] = [
-        ("aya", "Aya", [205, 120, 120]),
-        ("rigid", "Today: stretched to Aya", [150, 165, 190]),
-        ("own", "Own proportions", [140, 190, 150]),
-    ];
     const ROWS: [(&str, &str); 2] = [("idle", "standing"), ("hold", "hands together")];
+    let cols: Vec<(&str, &str, [u8; 3])> = ALL_COLS
+        .iter()
+        .copied()
+        .filter(|(col, _, _)| *col == "aya" || dir.join(format!("{name}_{col}_idle.tri")).exists())
+        .collect();
+    let n = cols.len();
 
     let mut meshes = Vec::new();
     for (row, _) in ROWS {
-        for (col, _, _) in COLS {
+        for &(col, _, _) in &cols {
             let stem = if col == "aya" { format!("aya_{row}") } else { format!("{name}_{col}_{row}") };
             meshes.push(load(dir, &stem)?);
         }
@@ -127,12 +137,12 @@ fn sheet(dir: &Path, name: &str, yaw: f64) -> Result<Canvas, String> {
     let s = SUPERSAMPLE;
     let scale = ((CELL_H - 60) * s) as f64 / (hi - lo).max(1.0);
 
-    let mut canvas = Canvas::new(CELL_W * 3 * s, (TOP + CELL_H * 2) * s, BACKGROUND);
+    let mut canvas = Canvas::new(CELL_W * n * s, (TOP + CELL_H * 2) * s, BACKGROUND);
     for (ri, _) in ROWS.iter().enumerate() {
-        for (ci, (_, _, colour)) in COLS.iter().enumerate() {
+        for (ci, (_, _, colour)) in cols.iter().enumerate() {
             let ox = ((ci * CELL_W) as f64 + CELL_W as f64 / 2.0) * s as f64;
             let oy = ((TOP + ri * CELL_H + 30) * s) as f64 - lo * scale;
-            canvas.draw_mesh(&meshes[ri * COLS.len() + ci], yaw.to_radians(), ox, oy, scale, *colour);
+            canvas.draw_mesh(&meshes[ri * n + ci], yaw.to_radians(), ox, oy, scale, *colour);
         }
     }
     let mut canvas = canvas.downsample(s);
@@ -140,13 +150,13 @@ fn sheet(dir: &Path, name: &str, yaw: f64) -> Result<Canvas, String> {
     font::text(&mut canvas, 12, 16, &format!("{} as an imported costume on Aya (untextured)", title_case(name)), 2, INK);
     for (ri, (_, row_label)) in ROWS.iter().enumerate() {
         let y = TOP + ri * CELL_H;
-        canvas.hline(0, CELL_W * 3, y, RULE);
-        for (ci, (_, col_label, _)) in COLS.iter().enumerate() {
+        canvas.hline(0, CELL_W * n, y, RULE);
+        for (ci, (_, col_label, _)) in cols.iter().enumerate() {
             let label = if ci == 0 { format!("{col_label}, {row_label}") } else { col_label.to_string() };
             font::text(&mut canvas, ci * CELL_W + 10, y + 8, &label, 2, FAINT_INK);
         }
     }
-    for ci in 1..3 {
+    for ci in 1..n {
         canvas.vline(ci * CELL_W, TOP, TOP + CELL_H * 2, RULE);
     }
     Ok(canvas)
@@ -235,7 +245,13 @@ mod tests {
         let bytes = fs::read(out.join("x.png")).unwrap();
         assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
         assert_eq!(u32::from_be_bytes(bytes[16..20].try_into().unwrap()) as usize, CELL_W * 3);
-        assert!(run(&Options { dumps: dir.clone(), out, yaw: 0.0, only: Some(vec!["nobody".into()]) }).is_err());
+        assert!(run(&Options { dumps: dir.clone(), out: out.clone(), yaw: 0.0, only: Some(vec!["nobody".into()]) }).is_err());
+        for stem in ["x_bound_idle", "x_bound_hold"] {
+            fs::write(dir.join(format!("{stem}.tri")), tri).unwrap();
+        }
+        run(&Options { dumps: dir.clone(), out: out.clone(), yaw: 0.0, only: None }).unwrap();
+        let bytes = fs::read(out.join("x.png")).unwrap();
+        assert_eq!(u32::from_be_bytes(bytes[16..20].try_into().unwrap()) as usize, CELL_W * 4);
         fs::remove_dir_all(&dir).unwrap();
     }
 }

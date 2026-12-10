@@ -83,7 +83,10 @@ typedef struct PeWardrobeSkinPacker {
     int (*pack_and_write_with)(const void *build_ctx, const void *model, const void *rig, unsigned flags,
                                const char *folder, char *log, size_t logn, char *why, size_t n);
 } PeWardrobeSkinPacker;
-enum { PE_WARDROBE_PACK_OWN_PROPORTIONS = 1u << 0 };   /* the costume keeps its own arm and leg lengths */
+enum {
+    PE_WARDROBE_PACK_OWN_PROPORTIONS = 1u << 0,   /* the costume keeps its own arm and leg lengths */
+    PE_WARDROBE_PACK_BIND_JOINTS = 1u << 1,       /* its mesh stretches across joints instead of opening */
+};
 
 void pe_wardrobe_game_register(const PeWardrobeHost *host, const PeWardrobeBackend *backend);
 void pe_wardrobe_game_register_builtin(void);   /* provided by adapters/<PE_WARDROBE_GAME>/ */
