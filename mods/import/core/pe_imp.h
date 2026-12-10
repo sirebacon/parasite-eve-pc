@@ -373,6 +373,9 @@ typedef struct {
     int (*current)(const struct PeImpAsset *a, const char *builder);
     /* Optional: read the installed pack's coverage, or return -1 when unreadable. */
     int (*coverage)(const struct PeImpAsset *a, char *out, size_t size, char *audio, size_t audio_size);
+    /* Optional, with no place: a second way of building the same asset, kept beside the first in
+     * the Wardrobe's pack (its folder "<name>_<tag>.<game>", shown as "Claire (RE2, <name>)"). */
+    const char *variant_tag, *variant_name;
 } PeImpTarget;
 /* Where a target builds an asset: its place, else the Wardrobe's pack folder. */
 int pe_imp_target_place(const PeImpTarget *t, const char *packs, const struct PeImpAsset *a, const char *builder,
@@ -439,5 +442,8 @@ int pe_imp_catalog_assets(const char *root, const char *game, PeImpAsset **out);
  * receives that character folder's path. */
 int pe_imp_pack_character(const char *packs, const PeImpAsset *a, const char *builder,
                           char *folder, size_t fn, char *why, size_t n);
+/* The same for a variant (PeImpTarget.variant_tag, variant_name; NULL: as above). */
+int pe_imp_pack_character_as(const char *packs, const PeImpAsset *a, const char *builder, const char *tag,
+                             const char *label, char *folder, size_t fn, char *why, size_t n);
 
 #endif

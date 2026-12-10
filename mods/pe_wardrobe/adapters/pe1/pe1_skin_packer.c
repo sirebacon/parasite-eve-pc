@@ -1159,23 +1159,30 @@ int pe_skin_write(const PeSkinOut *f, const char *folder, char *why, size_t n) {
     return pe_skin_write_files(f, folder, why, n);
 }
 
-static int pe1_pack_and_write(const void *build_ctx, const void *model, const void *rig,
-                              const char *folder, char *log, size_t logn, char *why, size_t n) {
+static int pe1_pack_and_write_with(const void *build_ctx, const void *model, const void *rig, unsigned flags,
+                                   const char *folder, char *log, size_t logn, char *why, size_t n) {
     const PeImpBuild *ctx = (const PeImpBuild *)build_ctx;
     const PeImpPe1Build *pe1 = ctx->host;               /* Aya's data: the PE1 import host's */
     if (!pe1 || !pe1->pe) { snprintf(why, n, "the game gave no Parasite Eve data to build with"); return -1; }
     PeSkinOut f;
-    int rc = pe_skin_build(pe1->pe, (const PeImpModel *)model, (const PeImpRig *)rig,
-                           pe1->normals, ctx->progress, &f, why, n);
+    const PeSkinFitOptions own = {1, 0, 0};
+    int rc = pe_skin_build_with(pe1->pe, (const PeImpModel *)model, (const PeImpRig *)rig, pe1->normals,
+                                flags & PE_WARDROBE_PACK_OWN_PROPORTIONS ? &own : NULL, ctx->progress, &f, why, n);
     if (rc) return -1;
     if (log && logn)
-        snprintf(log, logn, "%d vertices, %d texture groups, %d room animations", f.vertices, f.groups, f.room_rows);
+        snprintf(log, logn, "%d vertices, %d texture groups, %d room animations; limbs stretched at most %.2fx", f.vertices,
+                 f.groups, f.room_rows, exp(f.stretch));
     rc = pe_skin_write(&f, folder, why, n);
     pe_skin_files_free(&f);
     return rc;
 }
 
+static int pe1_pack_and_write(const void *build_ctx, const void *model, const void *rig,
+                              const char *folder, char *log, size_t logn, char *why, size_t n) {
+    return pe1_pack_and_write_with(build_ctx, model, rig, 0, folder, log, logn, why, n);
+}
+
 void pe1_skin_packer_register(void) {
-    static const PeWardrobeSkinPacker k_pe1_packer = { "pe1", 1, pe1_pack_and_write };
+    static const PeWardrobeSkinPacker k_pe1_packer = { "pe1", 1, pe1_pack_and_write, pe1_pack_and_write_with };
     pe_wardrobe_packer_register(&k_pe1_packer);
 }

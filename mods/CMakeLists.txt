@@ -947,6 +947,12 @@ if(BUILD_TESTING)
     target_include_directories(test-mod-proportions PRIVATE import/core pe_wardrobe)
     target_compile_definitions(test-mod-proportions PRIVATE "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
     set_tests_properties(mod-proportions PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
+    # The own-proportions costume build beside the first: its target, folder and name, and the option
+    # reaching the game's packer. No discs.
+    pe_feature_test(skin-variant ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_variant_test.c ${pe_import_sources}
+        pe_wardrobe/pe_skin_target.c pe_wardrobe/pe_wardrobe_game.c)
+    target_include_directories(test-mod-skin-variant PRIVATE import/core pe_wardrobe)
+    target_compile_definitions(test-mod-skin-variant PRIVATE "PE_TEST_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/skin-variant\"")
     if(TARGET pe_download_json AND TARGET pe_download_zip)
         # F1 > Import's scan and build, then the Wardrobe's pack reader loading the result.
         pe_feature_test(import-flow ${PROJECT_SOURCE_DIR}/tests/pe_mod_import_flow_test.c ${pe_import_sources}
