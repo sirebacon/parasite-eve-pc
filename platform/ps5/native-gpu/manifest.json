@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "dfb0001f4a5178465694759050760e0668e25b75213910f5249398412be3c0a9"
+      "sha256": "02fca071d31f10af5a8130cd6c6a937a6ae9fea3ffc78380d001ef154b478389"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4626,7 +4626,7 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_build.h",
-      "sha256": "2bc4cab7f812ce0fea6beb09a95e90d5d5e338e9ab8aafe8c56376cbe03217a6"
+      "sha256": "26dd65e8abacce0e0570f30496c55c02c332338bedde261ecf10943e30fa5d0e"
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_target.c",
@@ -5286,7 +5286,7 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_packer.c",
-      "sha256": "6f33e04cdffc8622f3ff9574afc9376654a9a5dd0a36672648257984528217ea"
+      "sha256": "120738a3fba1f5ac1733d5513692ca43ce11cdd180ecf8a2c8f53a623f477140"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_rows.h",

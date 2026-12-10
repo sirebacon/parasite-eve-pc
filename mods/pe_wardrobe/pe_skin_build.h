@@ -11,6 +11,7 @@
 typedef struct {
     PeImpBuf model, texture, day[8], rooms, meta;
     int vertices, quads, tris, groups, room_rows;
+    double stretch;          /* the most a limb part was stretched along its bone to fit, |log k| (0: none) */
     char log[512];
 } PeSkinOut;
 
@@ -20,6 +21,18 @@ typedef struct {
  * it hears each step and the room scan, the slow part. */
 int pe_skin_build(PeImpPe *pe, const PeImpModel *src, const PeImpRig *rig, const int16_t (*normals)[4],
                   const PeImpProgress *prog, PeSkinOut *out, char *why, size_t n);
+/* How the fit is made (pe_skin_build_with). Zeroed (or NULL): as pe_skin_build, the rigid fit
+ * tools/re2-skin makes, every part stretched to Aya's bone lengths. */
+typedef struct {
+    /* 1: the costume keeps its own proportions. Its upper arms, forearms, thighs and shins get their
+     * lengths from the model (at the fit's scale), written into model.bin, and the parts
+     * are fitted onto that skeleton; Aya's animations play on it as they are. Her hip height is
+     * kept (each leg's thigh and shin share her leg's length), so she stands on the floor. */
+    int proportions;
+    double min, max;      /* each length within these shares of Aya's (0: 0.7 and 1.4) */
+} PeSkinFitOptions;
+int pe_skin_build_with(PeImpPe *pe, const PeImpModel *src, const PeImpRig *rig, const int16_t (*normals)[4],
+                       const PeSkinFitOptions *opt, const PeImpProgress *prog, PeSkinOut *out, char *why, size_t n);
 void pe_skin_files_free(PeSkinOut *f);
 /* The files in a folder (model.bin, texture.bin, day1-8.bin, rooms.bin, meta.bin). */
 int pe_skin_write(const PeSkinOut *f, const char *folder, char *why, size_t n);
