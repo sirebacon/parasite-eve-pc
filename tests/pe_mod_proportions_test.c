@@ -15,7 +15,8 @@
  * the shoulders) is the same in both: rigid parts part at a bend, whatever their lengths; that is
  * the binding stage's to fix (joints that stretch). The rest is listed.
  * PE_TEST_PE1_SKINS: which characters (default daniel,baker,ben,wayne,klamp; maya is not
- * recognised once taken as a Model: a leg has no knee). */
+ * recognised once taken as a Model: a leg has no knee). PE_SNAP=<folder>: each fit, and Aya, posed
+ * idle and with her hands together, written there as triangles (<name>.tri) to draw. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,7 +64,9 @@ static void flat_normal(PeImpFace *f, int corners) {
         for (int k = 0; k < 3; k++) f->n[j][k] = l > 0 ? clamp16(c[k] / l * 4096) : (int16_t)(k == 1 ? -4096 : 0);
 }
 
-/* A Parasite Eve bundle's model as a neutral Model, in its idle pose. */
+/* A Parasite Eve bundle's model as a neutral Model, in its idle pose. Faces joining two bones are
+ * left out: a rigid Model's faces are each one part's (as every reader's are), and kept, one bone
+ * would carry the other's corners off as shards. */
 static int model_of(const PeImpBuf *bundle, PeImpModel *m, char *why, size_t n) {
     PeImpRec *recs = NULL;
     PeImpMd md;
@@ -106,8 +109,8 @@ static int model_of(const PeImpBuf *bundle, PeImpModel *m, char *why, size_t n) 
             const int corners = i < md.pk[0] ? 4 : 3;
             const PeImpPrim *pr = &md.D[i];
             int ok = 1;
-            for (int j = 0; j < corners; j++) ok &= pr->idx[j] < md.verts && valid[pr->idx[j]];
-            if (!ok) continue;
+            for (int j = 0; j < corners; j++) ok &= pr->idx[j] < md.verts && valid[pr->idx[j]] && part_of[pr->idx[j]] == part_of[pr->idx[0]];
+            if (!ok) continue;                     /* a face joining two bones: the guests the fit takes have none */
             PeImpPart *pt = &m->part[part_of[pr->idx[0]]];
             if (pass == 0) { if (corners == 4) pt->quads++; else pt->tris++; continue; }
             PeImpFace *f = corners == 4 ? &pt->quad[pt->quads++] : &pt->tri[pt->tris++];
@@ -135,6 +138,74 @@ static int model_of(const PeImpBuf *bundle, PeImpModel *m, char *why, size_t n) 
     memset(m->image, 1, 16 * 16);
     free(w), free(valid), free(part_of), pe_imp_md_free(&md);
     return pe_imp_model_check(m, why, n);
+}
+
+/* ---- snapshots (PE_SNAP=<folder>): each model posed, as triangles in world space ---- */
+static int row_offset(const PeImpBuf *bundle, int row) {
+    PeImpRec *recs = NULL;
+    int k = pe_imp_records(bundle, 0x10, &recs), off = -1;
+    for (int i = 0; i < k; i++) if (recs[i].slot == row) off = (int)recs[i].off;
+    free(recs);
+    return off;
+}
+
+/* "t ax ay az bx by bz cx cy cz" per triangle (quads split), the model in `row`'s `frame` */
+static void snap(const PeImpBuf *bundle, int row, int frame, const char *dir, const char *name) {
+    PeImpRec *recs = NULL;
+    PeImpMd md;
+    PeImpFrame f;
+    char path[1200];
+    const int off = row_offset(bundle, row);
+    if (pe_imp_records(bundle, 0x0C, &recs) < 1 || pe_imp_md_decode(bundle, recs[0].off, &md)) { free(recs); return; }
+    free(recs);
+    if (off < 0 || pe_imp_anim_frame(bundle, (uint32_t)off, frame, &f)) { pe_imp_md_free(&md); return; }
+    double (*w)[3] = calloc((size_t)md.verts + 1, sizeof *w);
+    uint8_t *valid = calloc((size_t)md.verts + 1, 1);
+    pe_imp_pose(&md, f.tr, (const int (*)[3])f.ang, f.n, w, valid);
+    snprintf(path, sizeof path, "%s/%s.tri", dir, name);
+    FILE *o = fopen(path, "w");
+    for (int i = 0; o && i < md.pk[0] + md.pk[1]; i++) {
+        const PeImpPrim *pr = &md.D[i];
+        const int corners = i < md.pk[0] ? 4 : 3;
+        int ok = 1;
+        for (int j = 0; j < corners; j++) ok &= pr->idx[j] < md.verts && valid[pr->idx[j]];
+        if (!ok) continue;
+        static const int tri[2][3] = {{0, 1, 2}, {1, 3, 2}};
+        for (int t = 0; t < (corners == 4 ? 2 : 1); t++) {
+            fputc('t', o);
+            for (int j = 0; j < 3; j++) fprintf(o, " %.1f %.1f %.1f", w[pr->idx[tri[t][j]]][0], w[pr->idx[tri[t][j]]][1], w[pr->idx[tri[t][j]]][2]);
+            fputc('\n', o);
+        }
+    }
+    if (o) fclose(o);
+    free(w), free(valid), pe_imp_md_free(&md);
+}
+
+/* Aya's frame where her hands come closest (a two-handed hold), for the second snapshot */
+static void hands_frame(const PeImpBuf *aya, int *row, int *frame) {
+    PeImpRec *recs = NULL;
+    PeImpMd md;
+    double best = 1e30;
+    *row = 0x15, *frame = 0;
+    if (pe_imp_records(aya, 0x0C, &recs) < 1 || pe_imp_md_decode(aya, recs[0].off, &md)) { free(recs); return; }
+    free(recs);
+    const int hl = g_pe1_skeleton.bone[PE_JOINT_HAND_L], hr = g_pe1_skeleton.bone[PE_JOINT_HAND_R];
+    for (int r = 0; r < 256; r++) {
+        const int off = row_offset(aya, r);
+        if (off < 0 || (uint32_t)off + 3 > aya->n) continue;
+        for (int fr = 0; fr < aya->b[off + 2]; fr += 4) {
+            PeImpFrame f;
+            PeM3 rot[PE_IMP_PARTS_MAX];
+            double pos[PE_IMP_PARTS_MAX][3];
+            uint8_t has[PE_IMP_PARTS_MAX];
+            if (pe_imp_anim_frame(aya, (uint32_t)off, fr, &f)) break;
+            pe_imp_pose_mats(&md, f.tr, (const int (*)[3])f.ang, f.n, rot, pos, has);
+            if (!has[hl] || !has[hr]) continue;
+            const double d = hypot(hypot(pos[hl][0] - pos[hr][0], pos[hl][1] - pos[hr][1]), pos[hl][2] - pos[hr][2]);
+            if (d < best) best = d, *row = r, *frame = fr;
+        }
+    }
+    pe_imp_md_free(&md);
 }
 
 static int wanted(const char *name) {
@@ -172,6 +243,13 @@ int main(void) {
     CHECK(!pe_imp_pe_image(pe, 20, &aya));
     int aya_leg[2];
     CHECK(!leg_length(&aya, aya_leg));
+    const char *snap_dir = getenv("PE_SNAP");
+    int hold_row = 0x15, hold_frame = 0;
+    if (snap_dir && *snap_dir) {
+        hands_frame(&aya, &hold_row, &hold_frame);
+        printf("snapshots in %s: idle (row 0x15) and hands together (row 0x%02X frame %d)\n", snap_dir, hold_row, hold_frame);
+        snap(&aya, 0x15, 0, snap_dir, "aya_idle"), snap(&aya, hold_row, hold_frame, snap_dir, "aya_hold");
+    }
 
     double gap_rigid = 0, gap_own = 0, stretch_rigid = 0, stretch_own = 0;
     int built = 0;
@@ -218,6 +296,14 @@ int main(void) {
             CHECK(!leg_length(&fits[1].model, leg));
             /* her hip height: each leg within a unit or two of hers (rounding) */
             CHECK(abs(leg[0] - aya_leg[0]) <= 2 && abs(leg[1] - aya_leg[1]) <= 2);
+            if (snap_dir && *snap_dir) {
+                char nm[96];
+                static const char *fit_name[2] = {"rigid", "own"};
+                for (int f = 0; f < 2; f++) {
+                    snprintf(nm, sizeof nm, "%s_%s_idle", s->folder, fit_name[f]), snap(&fits[f].model, 0x15, 0, snap_dir, nm);
+                    snprintf(nm, sizeof nm, "%s_%s_hold", s->folder, fit_name[f]), snap(&fits[f].model, hold_row, hold_frame, snap_dir, nm);
+                }
+            }
             gap_rigid += c[0].gap, gap_own += c[1].gap, built++;
             stretch_rigid += fits[0].stretch, stretch_own += fits[1].stretch;
             /* the joints open about as much: within a share of her height of the rigid fit's */
