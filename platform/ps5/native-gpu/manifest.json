@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "27839d1028580f5d17ad300e23fdbc4de17210d892e27f850b73df2016cc534c"
+      "sha256": "b49b012290e885ef181936debe3b4b2a3898e6d300be3179fc746cee6bfd25d2"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4670,7 +4670,7 @@
     },
     {
       "path": "mods/pe_src_re1/pe_src_re1.c",
-      "sha256": "b5c2598ec674eaebc8e86ea2c8b726f498744df273e9c5501594fcfeea292180"
+      "sha256": "cdf9ac790672207f3655fd671e36ef9a7eb8390752c73d8a4e2c5d2a78df4ac0"
     },
     {
       "path": "mods/pe_src_re1/pe_src_re1.h",
@@ -4690,7 +4690,7 @@
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2.c",
-      "sha256": "7aabfcd2e9b6eebcbf391b9e7b12db99b7580bd18013249ab7286f6c19c9ff3f"
+      "sha256": "761fb1abc59e945cbdc2f493e816c8c874e919104d146e4c66e745040fb8cad0"
     },
     {
       "path": "mods/pe_src_re2/pe_src_re2.h",
@@ -4710,7 +4710,7 @@
     },
     {
       "path": "mods/pe_src_re3/pe_src_re3.c",
-      "sha256": "32e4fe0b388acf4adff27696f3c3abe61569c3e88a75cd768a9c66a5b6e61902"
+      "sha256": "d3733573ef7e76b5982a9d03de69aeaa636b1df812bc0e33fa1cbd3b7a452759"
     },
     {
       "path": "mods/pe_src_re3/pe_src_re3.h",
@@ -4918,7 +4918,7 @@
     },
     {
       "path": "mods/cmake/CheckRePortability.cmake",
-      "sha256": "5dc84be4085f664b948caf1f552ceba4949857bda71cbb9bb74ff43faebfd247"
+      "sha256": "ff9baf04190b2efa6d29fa0cd8629a90ac190805bfe8e8a66e7721d756dc49d1"
     },
     {
       "path": "mods/cmake/PortabilityHostPe1.cmake",
@@ -4946,7 +4946,7 @@
     },
     {
       "path": "mods/import/core/pe_imp.h",
-      "sha256": "9ca3bb090c6585e266761c2d1e1f552b04b24da99f773f1df6decc36ac6f7439"
+      "sha256": "78bc6af74a42a9ea99d14e8dfa72b063226c8c53cf3359f234394441e5d4da97"
     },
     {
       "path": "mods/import/core/pe_imp_internal.h",
@@ -5026,7 +5026,7 @@
     },
     {
       "path": "mods/import/core/pe_imp_store.c",
-      "sha256": "2e5dde7eacf4b2be4512d1f9e2ccbfd5df255664207257b8f1995b6809e4504d"
+      "sha256": "ffce584754aa24a4ae986ea5f3b1a21b33ded7437e57325bc3334566211cddf7"
     },
     {
       "path": "mods/import/core/pe_imp_rig.c",
@@ -5359,6 +5359,14 @@
     {
       "path": "mods/import/core/pe_imp_bake.c",
       "sha256": "ff2f1124da2008aff178b7eff42dc99ed43b7dbb8273d3992afad6a401136624"
+    },
+    {
+      "path": "mods/import/core/pe_imp_world.h",
+      "sha256": "4349e79334cbda584dd20a41dbb8ca662d9741d3e2013e08c3ebc1fe44e27237"
+    },
+    {
+      "path": "mods/import/core/pe_imp_world_types.c",
+      "sha256": "dfa8845d25aa4d2fe2e7af7ae61b775b77946872514017ac12a68d9ad9e72d09"
     }
   ]
 }

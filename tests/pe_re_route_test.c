@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "pe_imp.h"
+#include "pe_imp_world.h"
 #include "pe_imp_internal.h"
 #include "pe_imp_logic.h"
 #include "pe_imp_room.h"
@@ -797,6 +798,7 @@ static void fight_here(PeReSession *s, FILE *log) {
 }
 
 int main(void) {
+    pe_imp_world_types_register();   /* the room types a scan stores (pe_imp_world.h) */
     char why[200] = "", a[8], b[8];
     const char *re2 = getenv("PE_TEST_RE2_DISC");
     if (!re2 || !*re2) { printf("PE_TEST_RE2_DISC not set: the route skipped\n"); return 77; }

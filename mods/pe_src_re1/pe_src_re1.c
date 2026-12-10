@@ -3,6 +3,7 @@
 #include "pe_mod_api.h"
 #include "pe_imp_enemy.h"
 #include "pe_src_re1.h"
+#include "pe_imp_world.h"
 
 /* Built by themselves once the disc is in the import folder (F1 > Import). Barry, the other NPCs
  * and the Director's Cut outfits are built by hand. */
@@ -15,6 +16,7 @@ static const PeImpAuto k_autos[] = {
 };
 
 static int init(void) {
+    if (pe_imp_world_types_register()) pe_mod_log("pe_src_re1", "asset types refused by the store");
     for (unsigned i = 0; i < sizeof k_autos / sizeof k_autos[0]; i++) pe_imp_add_auto(&k_autos[i]);
     if (pe_imp_add_game("re1", "Resident Evil", "Resident Evil") || pe_imp_add_reader(&g_re1_emd_ps1) ||
         pe_imp_add_reader(&g_re1_emd_npc_ps1) || pe_imp_add_reader(&g_re1_emd_alt_ps1) ||

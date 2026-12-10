@@ -74,6 +74,7 @@ set(pe_import_core_sources
     import/core/pe_imp_items.c      # a game's item table (names, icons)
     import/core/pe_imp_guess.c      # an enemy profile guessed from a model's moves; profile.json
     import/core/pe_imp_movie.c      # PS1 STR movies, copied once
+    import/core/pe_imp_world_types.c   # room logic, doors, items, pictures, movies: store loaders
     import/core/pe_imp_pictures.c   # TIM pictures (files, maps) kept as stored, and a TIM decoder
     import/core/pe_imp_room.c       # Resident Evil PS1 cameras and foreground masks
     import/core/pe_imp_registry.c   # readers, file patterns, naming tables

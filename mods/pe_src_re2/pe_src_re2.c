@@ -3,6 +3,7 @@
 #include "pe_mod_api.h"
 #include "pe_imp_enemy.h"
 #include "pe_src_re2.h"
+#include "pe_imp_world.h"
 
 /* Built by themselves once their disc is in the import folder (F1 > Import). The other outfits
  * and people are built by hand. */
@@ -34,6 +35,7 @@ static int add_people_rigs(void) {
 }
 
 static int init(void) {
+    if (pe_imp_world_types_register()) pe_mod_log("pe_src_re2", "asset types refused by the store");
     for (unsigned i = 0; i < sizeof k_autos / sizeof k_autos[0]; i++) pe_imp_add_auto(&k_autos[i]);
     if (pe_imp_add_game("re2", "Resident Evil 2", "Resident Evil") || pe_imp_add_reader(&g_re2_pld_ps1) ||
         pe_imp_add_reader(&g_re2_sound_ps1) || pe_imp_add_reader(&g_re2_music_ps1) || pe_imp_add_reader(&g_re2_rooms_ps1) || pe_imp_add_reader(&g_re2_logic_ps1) || pe_imp_add_reader(&g_re2_door_ps1) || pe_imp_add_reader(&g_re2_items_ps1) || pe_imp_add_reader(&g_re2_item_pictures_ps1) || pe_imp_add_reader(&g_re2_movies_ps1) || pe_imp_add_reader(&g_re2_files_ps1) || pe_imp_add_reader(&g_re2_maps_ps1) || pe_imp_add_reader(&g_re2_objects_ps1) || pe_imp_add_reader(&g_re2_door_models_ps1) || pe_imp_add_reader(&g_re2_rbj_ps1) || pe_imp_add_reader(&g_re2_emd_ps1) || pe_imp_add_reader(&g_re2_player_moves_ps1) || pe_imp_add_reader(&g_re2_weapons_ps1) || pe_imp_add_reader(&g_re2_effects_ps1) || pe_imp_add_reader(&g_re2_core_effects_ps1) || pe_imp_add_reader(&g_re2_player_movies_ps1) ||
