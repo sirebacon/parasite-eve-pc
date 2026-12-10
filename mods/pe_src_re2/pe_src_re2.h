@@ -25,4 +25,8 @@ extern const char g_re2_naming[];
  * (pe_src_re2_enemies.c). 0, or -1 if any was refused. */
 int pe_re2_enemies_register(void);
 
+/* RE-Play only (world/pe_src_re2_world.c): registers the room, audio and movie readers. 0, or 1
+ * (logged) if the importer refused one. */
+int pe_src_re2_world_init(void);
+
 #endif

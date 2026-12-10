@@ -224,6 +224,10 @@ foreach(mod IN LISTS pe_enabled_mods)
     else()
         file(GLOB mod_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${mod}/*.c)
         list(APPEND pe_mod_sources ${mod_files})
+        if(PE_RE_PLAY AND IS_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${mod}/world)   # a source game's RE-Play readers
+            file(GLOB mod_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${mod}/world/*.c)
+            list(APPEND pe_mod_sources ${mod_files})
+        endif()
     endif()
     string(APPEND pe_mod_decls "extern const PeMod pe_mod_${mod};\n")
     string(APPEND pe_mod_refs "    &pe_mod_${mod},\n")
@@ -728,7 +732,7 @@ if(BUILD_TESTING)
         ${PROJECT_SOURCE_DIR}/tests/skin_write.py $<TARGET_FILE:test-skin-write>)
     # Importer core and the RE2 reader on made-up data; PE_TEST_RE2_DISC adds the real disc.
     pe_feature_test(import ${PROJECT_SOURCE_DIR}/tests/pe_mod_import_test.c ${pe_import_sources}
-        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_sound.c pe_src_re2/pe_src_re2_music.c)
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/world/pe_src_re2_sound.c pe_src_re2/world/pe_src_re2_music.c)
     target_include_directories(test-mod-import PRIVATE import/core pe_src_re2)
     if(NOT PE_PS5_GAME)
         pe_feature_test(assets ${PROJECT_SOURCE_DIR}/tests/pe_mod_assets_test.c
@@ -737,21 +741,21 @@ if(BUILD_TESTING)
     endif()
     # The RE3 reader on a made-up person; PE_TEST_RE3_DISC adds every player file on the disc.
     pe_feature_test(re3 ${PROJECT_SOURCE_DIR}/tests/pe_mod_re3_test.c ${pe_import_sources}
-        pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
+        pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
     target_include_directories(test-mod-re3 PRIVATE import/core pe_src_re3)
     # RE3's enemies: the PC folder (rofs archives), EMD models with their moves, enemy sound banks,
     # on made-up data; PE_TEST_RE3_PC (the RE3 PC folder) adds Nemesis (EM34, E_34) read for real.
     pe_feature_test(re3-enemy ${PROJECT_SOURCE_DIR}/tests/pe_mod_re3_enemy_test.c ${pe_import_sources}
-        pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
+        pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c pe_src_re3/pe_src_re3_pld.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
     target_include_directories(test-mod-re3-enemy PRIVATE import/core pe_src_re3)
     set_tests_properties(mod-re3-enemy PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
     # The RE1 reader on a made-up person; PE_TEST_RE1_DISC adds the four people on the disc.
     pe_feature_test(re1 ${PROJECT_SOURCE_DIR}/tests/pe_mod_re1_test.c ${pe_import_sources}
-        pe_src_re1/pe_src_re1_emd.c pe_src_re1/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c)
+        pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c)
     target_include_directories(test-mod-re1 PRIVATE import/core pe_src_re1)
     # The Dino Crisis reader on a made-up archive; PE_TEST_DC1_DISC adds Regina's four outfits.
     pe_feature_test(dc1 ${PROJECT_SOURCE_DIR}/tests/pe_mod_dc1_test.c ${pe_import_sources}
-        pe_src_dc1/pe_src_dc1_archive.c pe_src_dc1/pe_src_dc1_core.c pe_src_dc1/pe_src_dc1_sound.c)
+        pe_src_dc1/pe_src_dc1_archive.c pe_src_dc1/pe_src_dc1_core.c pe_src_dc1/world/pe_src_dc1_sound.c)
     target_include_directories(test-mod-dc1 PRIVATE import/core pe_src_dc1)
     # The FF8 battle character reader on a made-up .DAT; PE_TEST_FF8_DISC adds all 17 party models,
     # and with PE_TEST_DISC builds them as PE1 Wardrobe costumes.
@@ -763,20 +767,20 @@ if(BUILD_TESTING)
     set_tests_properties(mod-ff8 PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 600)
     # Music playback on made-up songs; PE_TEST_RE2_DISC adds RE2's MAIN00 (PE_TEST_SEQ_WAV writes it out).
     pe_feature_test(seq ${PROJECT_SOURCE_DIR}/tests/pe_mod_seq_test.c ${pe_import_sources}
-        pe_src_re2/pe_src_re2_music.c pe_src_re1/pe_src_re1_music.c pe_src_re3/pe_src_re3_music.c)
+        pe_src_re2/world/pe_src_re2_music.c pe_src_re1/world/pe_src_re1_music.c pe_src_re3/world/pe_src_re3_music.c)
     target_include_directories(test-mod-seq PRIVATE import/core pe_src_re2 pe_src_re1 pe_src_re3)
     # Streamed (CD-XA) audio on made-up sectors; PE_TEST_DC1_DISC adds Dino Crisis's music.
     pe_feature_test(xa ${PROJECT_SOURCE_DIR}/tests/pe_mod_xa_test.c ${pe_import_sources}
-        pe_src_dc1/pe_src_dc1_music.c)
+        pe_src_dc1/world/pe_src_dc1_music.c)
     target_include_directories(test-mod-xa PRIVATE import/core pe_src_dc1)
     # AKAO (FF7) playback on made-up songs; PE_TEST_FF7_DISC adds FF7 CD1's music.
     pe_feature_test(akao ${PROJECT_SOURCE_DIR}/tests/pe_mod_akao_test.c ${pe_import_sources}
-        pe_src_ff7/pe_src_ff7.c pe_src_ff7/pe_src_ff7_music.c pe_src_ff7/pe_src_ff7_model.c)
+        pe_src_ff7/pe_src_ff7.c pe_src_ff7/world/pe_src_ff7_world.c pe_src_ff7/world/pe_src_ff7_instruments.c pe_src_ff7/world/pe_src_ff7_music.c pe_src_ff7/pe_src_ff7_model.c)
     target_include_directories(test-mod-akao PRIVATE import/core pe_src_ff7)
     # FF7's people (battle and field models) and colour faces on made-up models; PE_TEST_FF7_DISC
     # reads Cloud's from disc 1, and with PE_TEST_DISC builds them as costumes.
     pe_feature_test(ff7-model ${PROJECT_SOURCE_DIR}/tests/pe_mod_ff7_model_test.c ${pe_import_sources}
-        pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/pe_src_ff7_music.c
+        pe_src_ff7/pe_src_ff7_model.c pe_src_ff7/world/pe_src_ff7_music.c
         pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
     target_include_directories(test-mod-ff7-model PRIVATE import/core pe_src_ff7)
     target_compile_definitions(test-mod-ff7-model PRIVATE PE_FF7_SKIN_BUILD=1 "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
@@ -784,17 +788,17 @@ if(BUILD_TESTING)
     # MDEC frames and room backgrounds; PE_TEST_RE1/2/3_DISC decode every room view on those discs
     # (PE_TEST_ROOMS_DIR writes them out).
     pe_feature_test(mdec ${PROJECT_SOURCE_DIR}/tests/pe_mod_mdec_test.c ${pe_import_sources}
-        pe_src_re1/pe_src_re1_rooms.c pe_src_re2/pe_src_re2_rooms.c pe_src_re3/pe_src_re3_rooms.c
+        pe_src_re1/world/pe_src_re1_rooms.c pe_src_re2/world/pe_src_re2_rooms.c pe_src_re3/world/pe_src_re3_rooms.c
         ${PROJECT_SOURCE_DIR}/src/overlays/mdec_diag/vlc_build.c)
     target_include_directories(test-mod-mdec PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3)
     # RE2/RE3 room logic on a made-up room; PE_TEST_RE2_DISC / PE_TEST_RE3_DISC read every room's scripts.
     pe_feature_test(rdt ${PROJECT_SOURCE_DIR}/tests/pe_mod_rdt_test.c ${pe_import_sources}
-        pe_src_re2/pe_src_re2_logic.c pe_src_re1/pe_src_re1_door.c pe_src_re2/pe_src_re2_door.c pe_src_re3/pe_src_re3_door.c
-        pe_src_re1/pe_src_re1_items.c pe_src_re2/pe_src_re2_items.c pe_src_re3/pe_src_re3_items.c pe_src_re3/pe_src_re3_logic.c pe_src_re3/pe_src_re3_music.c
-        pe_src_re1/pe_src_re1_movies.c pe_src_re2/pe_src_re2_movies.c pe_src_re3/pe_src_re3_movies.c
-        pe_src_re1/pe_src_re1_files.c pe_src_re2/pe_src_re2_files.c pe_src_re3/pe_src_re3_files.c
-        pe_src_re2/pe_src_re2_objects.c pe_src_re2/pe_src_re2_pld.c pe_src_re3/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c pe_src_re1/pe_src_re1_objects.c
-        pe_src_re2/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c pe_src_re2/pe_src_re2_emd.c pe_src_re1/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c pe_src_re1/pe_src_re1_emd.c pe_src_re1/pe_src_re1_logic.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_pld.c
+        pe_src_re2/world/pe_src_re2_logic.c pe_src_re1/world/pe_src_re1_door.c pe_src_re2/world/pe_src_re2_door.c pe_src_re3/world/pe_src_re3_door.c
+        pe_src_re1/world/pe_src_re1_items.c pe_src_re2/world/pe_src_re2_items.c pe_src_re3/world/pe_src_re3_items.c pe_src_re3/world/pe_src_re3_logic.c pe_src_re3/world/pe_src_re3_music.c
+        pe_src_re1/world/pe_src_re1_movies.c pe_src_re2/world/pe_src_re2_movies.c pe_src_re3/world/pe_src_re3_movies.c
+        pe_src_re1/world/pe_src_re1_files.c pe_src_re2/world/pe_src_re2_files.c pe_src_re3/world/pe_src_re3_files.c
+        pe_src_re2/world/pe_src_re2_objects.c pe_src_re2/pe_src_re2_pld.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c pe_src_re1/world/pe_src_re1_objects.c
+        pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c pe_src_re2/pe_src_re2_emd.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_logic.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_pld.c
         ${PROJECT_SOURCE_DIR}/src/overlays/mdec_diag/vlc_build.c)
     target_include_directories(test-mod-rdt PRIVATE host import/core pe_src_re1 pe_src_re2 pe_src_re3)
     # The fit layer on made-up models (no disc): people, refusals with reasons, what each use drops.
@@ -805,9 +809,9 @@ if(BUILD_TESTING)
     # drawn as the screen draws them (PE_TEST_WEAPONS_ALL: every one).
     pe_feature_test(weapon-view ${PROJECT_SOURCE_DIR}/tests/pe_mod_weapon_view_test.c ${pe_import_core_sources}
         host/pe_model.c host/pe_model_view.c host/pe_model_imp.c pe_wardrobe/adapters/pe1/pe1_weapons.c
-        pe_src_re1/pe_src_re1_emd.c pe_src_re1/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c
-        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
-        pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
+        pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
+        pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
     target_include_directories(test-mod-weapon-view PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3 pe_wardrobe)
     set_tests_properties(mod-weapon-view PROPERTIES TIMEOUT 600 ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}")
     pe_feature_test(re-battle ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_battle_test.c
@@ -819,6 +823,10 @@ if(BUILD_TESTING)
     # defines or libraries. With the mod framework's core and F1 rows, the headless RE host,
     # tests/pe_null_host.c and the test's backend are the whole host contract.
     file(GLOB pe_host_free_guests CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*/*.c)
+    if(PE_RE_PLAY)
+        file(GLOB pe_host_free_world CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*/world/*.c)
+        list(APPEND pe_host_free_guests ${pe_host_free_world})
+    endif()
     file(GLOB pe_host_free_import CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_import/*.c)
     if(PE_RE_PLAY)
         list(APPEND pe_host_free_import ${CMAKE_CURRENT_SOURCE_DIR}/pe_import/rooms/pe_import_rooms.c)
@@ -854,9 +862,9 @@ if(BUILD_TESTING)
         ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
         pe_re_play/hosts/pe1/pe_re_play_mod.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-re-play-core>
-        pe_src_re2/pe_src_re2_logic.c pe_src_re2/pe_src_re2_rooms.c
-        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_items.c pe_src_re2/pe_src_re2_door.c)
-    target_sources(test-mod-re-session PRIVATE pe_src_re2/pe_src_re2_files.c pe_src_re2/pe_src_re2_sound.c)
+        pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_rooms.c
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/world/pe_src_re2_items.c pe_src_re2/world/pe_src_re2_door.c)
+    target_sources(test-mod-re-session PRIVATE pe_src_re2/world/pe_src_re2_files.c pe_src_re2/world/pe_src_re2_sound.c)
     target_sources(test-mod-re-session PRIVATE host/pe_trip_result.c pe_src_re2/pe_src_re2_enemies.c)   # the headless host's battle trip
     target_include_directories(test-mod-re-session PRIVATE host import/core pe_src_re2 pe_re_play pe_enemy_import)
     set_tests_properties(mod-re-session PROPERTIES TIMEOUT 600)
@@ -866,21 +874,21 @@ if(BUILD_TESTING)
         ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
         pe_re_play/hosts/pe1/pe_re_play_mod.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-re-play-core>
-        pe_src_re2/pe_src_re2_logic.c pe_src_re2/pe_src_re2_rooms.c
-        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_items.c pe_src_re2/pe_src_re2_door.c)
+        pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_rooms.c
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/world/pe_src_re2_items.c pe_src_re2/world/pe_src_re2_door.c)
     target_sources(test-mod-re-route PRIVATE host/pe_trip_result.c pe_src_re2/pe_src_re2_enemies.c)   # the headless host's battle trip
     target_include_directories(test-mod-re-route PRIVATE host import/core pe_src_re2 pe_re_play pe_enemy_import)
     set_tests_properties(mod-re-route PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77)   # 77: no RE2 disc set
     # Model audit (not pass/fail): every Model on PE_TEST_RE1/2/3_DISC checked and measured into a CSV
     # (PE_AUDIT_OUT), to plan the model clean-up layer. Run by hand: build test-mod-model-audit, run it.
     pe_feature_test(model-audit ${PROJECT_SOURCE_DIR}/tests/pe_model_audit.c ${pe_import_sources}
-        pe_src_re1/pe_src_re1_emd.c pe_src_re1/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c pe_src_re1/pe_src_re1_objects.c
-        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/pe_src_re2_objects.c pe_src_re2/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
-        pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
+        pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c pe_src_re1/world/pe_src_re1_objects.c
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/world/pe_src_re2_objects.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
+        pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
     target_include_directories(test-mod-model-audit PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3)
     # The skins builder against tools/re2-skin's output: needs PE_TEST_DISC and PE_TEST_RE2_DISC.
     pe_feature_test(skin-build ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_build_test.c ${pe_import_sources}
-        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
         pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_wardrobe_game.c)
     target_include_directories(test-mod-skin-build PRIVATE import/core pe_src_re2)
     target_compile_definitions(test-mod-skin-build PRIVATE "PE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
@@ -895,10 +903,10 @@ if(BUILD_TESTING)
     if(TARGET pe_download_json AND TARGET pe_download_zip)
         # F1 > Import's scan and build, then the Wardrobe's pack reader loading the result.
         pe_feature_test(import-flow ${PROJECT_SOURCE_DIR}/tests/pe_mod_import_flow_test.c ${pe_import_sources}
-            pe_src_re1/pe_src_re1_emd.c pe_src_re1/pe_src_re1_sound.c pe_src_re1/pe_src_re1_music.c pe_src_re1/pe_src_re1_rooms.c pe_src_re1/pe_src_re1_logic.c pe_src_re1/pe_src_re1_door.c pe_src_re1/pe_src_re1_items.c pe_src_re1/pe_src_re1_movies.c pe_src_re1/pe_src_re1_files.c pe_src_re1/pe_src_re1_objects.c pe_src_re1/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c pe_src_re1/pe_src_re1.c pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_sound.c pe_src_re2/pe_src_re2_music.c pe_src_re2/pe_src_re2_rooms.c pe_src_re2/pe_src_re2_logic.c pe_src_re2/pe_src_re2_door.c pe_src_re2/pe_src_re2_items.c pe_src_re2/pe_src_re2_movies.c pe_src_re2/pe_src_re2_files.c pe_src_re2/pe_src_re2_objects.c pe_src_re2/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/pe_src_re2.c pe_src_re2/pe_src_re2_enemies.c
-            pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_sound.c pe_src_re3/pe_src_re3_music.c pe_src_re3/pe_src_re3_rooms.c pe_src_re3/pe_src_re3_logic.c pe_src_re3/pe_src_re3_door.c pe_src_re3/pe_src_re3_items.c pe_src_re3/pe_src_re3_movies.c pe_src_re3/pe_src_re3_files.c pe_src_re3/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c pe_src_re3/pe_src_re3.c
-            pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c
-            pe_src_dc1/pe_src_dc1_archive.c pe_src_dc1/pe_src_dc1_core.c pe_src_dc1/pe_src_dc1_sound.c pe_src_dc1/pe_src_dc1_music.c pe_src_dc1/pe_src_dc1.c
+            pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_sound.c pe_src_re1/world/pe_src_re1_music.c pe_src_re1/world/pe_src_re1_rooms.c pe_src_re1/world/pe_src_re1_logic.c pe_src_re1/world/pe_src_re1_door.c pe_src_re1/world/pe_src_re1_items.c pe_src_re1/world/pe_src_re1_movies.c pe_src_re1/world/pe_src_re1_files.c pe_src_re1/world/pe_src_re1_objects.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c pe_src_re1/pe_src_re1.c pe_src_re1/world/pe_src_re1_world.c pe_src_re2/pe_src_re2_pld.c pe_src_re2/world/pe_src_re2_sound.c pe_src_re2/world/pe_src_re2_music.c pe_src_re2/world/pe_src_re2_rooms.c pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_door.c pe_src_re2/world/pe_src_re2_items.c pe_src_re2/world/pe_src_re2_movies.c pe_src_re2/world/pe_src_re2_files.c pe_src_re2/world/pe_src_re2_objects.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/pe_src_re2.c pe_src_re2/world/pe_src_re2_world.c pe_src_re2/pe_src_re2_enemies.c
+            pe_src_re3/pe_src_re3_pld.c pe_src_re3/world/pe_src_re3_sound.c pe_src_re3/world/pe_src_re3_music.c pe_src_re3/world/pe_src_re3_rooms.c pe_src_re3/world/pe_src_re3_logic.c pe_src_re3/world/pe_src_re3_door.c pe_src_re3/world/pe_src_re3_items.c pe_src_re3/world/pe_src_re3_movies.c pe_src_re3/world/pe_src_re3_files.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c pe_src_re3/pe_src_re3.c pe_src_re3/world/pe_src_re3_world.c
+            pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c
+            pe_src_dc1/pe_src_dc1_archive.c pe_src_dc1/pe_src_dc1_core.c pe_src_dc1/world/pe_src_dc1_sound.c pe_src_dc1/world/pe_src_dc1_music.c pe_src_dc1/pe_src_dc1.c pe_src_dc1/world/pe_src_dc1_world.c
             pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c pe_wardrobe/pe_skin_target.c pe_wardrobe/pe_wardrobe_game.c
             pe_wardrobe/pe_packs.c pe_import/pe_import_job.c
             pe_enemy_import/pe_enemy_pack.c pe_enemy_import/pe_enemy_build.c pe_enemy_import/pe_enemy_target.c)
@@ -945,16 +953,16 @@ if(BUILD_TESTING AND "pe_enemy_import" IN_LIST PE_MOD_LIST)
     # frames); PE_TEST_RE3_PC adds Nemesis built from the RE3 PC folder through the importer's store.
     pe_feature_test(enemy-build ${PROJECT_SOURCE_DIR}/tests/pe_enemy_build_test.c pe_enemy_import/pe_enemy_build.c
         pe_enemy_import/pe_enemy_pack.c ${pe_import_sources}
-        pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
+        pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c pe_src_re3/pe_src_re3_pld.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
     target_include_directories(test-mod-enemy-build PRIVATE pe_enemy_import import/core pe_src_re3)
     target_link_libraries(test-mod-enemy-build PRIVATE pe_download_json)
     set_tests_properties(mod-enemy-build PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 300)
     # The profile guesser: idle, walk, hurt, die and attacks picked from a model's own moves.
     pe_feature_test(enemy-guess ${PROJECT_SOURCE_DIR}/tests/pe_enemy_guess_test.c
         pe_enemy_import/pe_enemy_build.c pe_enemy_import/pe_enemy_pack.c ${pe_import_core_sources}
-        pe_src_re1/pe_src_re1_emd.c pe_src_re1/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c pe_src_re1/pe_src_re1_objects.c
-        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/pe_src_re2_objects.c pe_src_re2/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
-        pe_src_re3/pe_src_re3_emd.c pe_src_re3/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
+        pe_src_re1/pe_src_re1_emd.c pe_src_re1/world/pe_src_re1_anims.c pe_src_re1/pe_src_re1_moves.c pe_src_re1/world/pe_src_re1_objects.c
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/world/pe_src_re2_objects.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
+        pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_tones.c pe_src_re3/pe_src_re3_enemies.c pe_src_re3/pe_src_re3_pld.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
     target_include_directories(test-mod-enemy-guess PRIVATE pe_enemy_import import/core pe_src_re1 pe_src_re2 pe_src_re3)
     target_link_libraries(test-mod-enemy-guess PRIVATE pe_download_json)
     set_tests_properties(mod-enemy-guess PROPERTIES ENVIRONMENT "PE_TEST_DIR=${CMAKE_CURRENT_BINARY_DIR}" TIMEOUT 300)

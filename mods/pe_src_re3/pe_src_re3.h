@@ -40,4 +40,8 @@ extern const PeImpEnemyProfile g_re3_nemesis, g_re3_zombie, g_re3_cerberus, g_re
 uint32_t re3_bank_size(const uint8_t *h, uint32_t avail, uint32_t vb_size, char *why, size_t n);
 int re3_bank_rebuild(const uint8_t *h, uint32_t vb_size, uint8_t *v, char *why, size_t n);
 
+/* RE-Play only (world/pe_src_re3_world.c): registers the room, audio and movie readers. 0, or 1
+ * (logged) if the importer refused one. */
+int pe_src_re3_world_init(void);
+
 #endif
