@@ -23,13 +23,24 @@ reaches into a guest's internals.
 | 1 | Mod framework API and core | shared | `mods/host/pe_mod_api.h`, `pe_mod_core.*`, `pe_mod_menu.*`, `pe_mod_panel_core.*`, `pe_save_core.*` | no engine |
 | 1b | Mod framework backend | host | `mods/host/pe_mod_host.c`, `pe_mod_panel.c`, `pe_save.c`, `pe_hooks.h` (PE1) | one per host |
 | 2 | Disc, index/cache, catalog | shared | `mods/import/core` | no engine, no guest |
-| 3 | Guest readers | guest | `mods/pe_src_<game>` | no engine |
+| 2b | Room, movie and picture types | shared, RE-Play only | `mods/import/world` | no engine, no guest; core never includes it |
+| 3 | Guest readers: models | guest | `mods/pe_src_<game>` | no engine |
+| 3b | Guest readers: rooms, audio, movies | guest, RE-Play only | `mods/pe_src_<game>/world` | no engine |
 | 4 | Import menu and jobs | shared | `mods/pe_import` | no engine |
 | 4b | Import host | host | `mods/pe_import/hosts/<host>` | one per host |
 | 5 | Build targets | host | `mods/import/targets/<host>` | one per host |
 | 6 | Runtimes (play a guest's rooms) | guest | `mods/pe_re_play` (RE rooms) | no engine |
 | 7 | Runtime hosts | host | `mods/pe_re_play/hosts/<host>` (`ReHost`) | one per host |
 | 8 | Contracts between mods | shared | `mods/host/re_play_api.h`, `pe_trip_result.*`, `re_field_audio.h`, `pe_shared_services.h` | no engine |
+
+## Model Import and RE-Play
+
+`-DPE_RE_PLAY=OFF` builds Model Import alone: costumes and enemies from the other games' discs, with
+no room runtime (layers 2b, 3b, 6 and 7 left out, and F1 > Import > Rooms with them). The default,
+ON, builds both. The rule between them is one-way: RE-Play may call Model Import (the store,
+registry, models), never the reverse. RE-Play adds itself through `pe_imp_add_type` (the store's
+loaders for its asset types), `pe_imp_add_reader`, and `pe_src_<game>_world_init`. CI builds and
+tests the OFF configuration in the Linux no-downloads job.
 
 The rows marked "no engine" are checked by `mods/cmake/CheckRePortability.cmake`,
 and `tests/pe_re_portability_guard_test.cmake` keeps the check honest. A file
