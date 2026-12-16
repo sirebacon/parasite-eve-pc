@@ -20,6 +20,8 @@ typedef struct PeBattleActionPolicyApi { int (*partial_actions)(void); } PeBattl
  *   "rebuild"   v1  pe_catalog  dismantled gear to buy back (Wayne's Workshop)
  *   "phonecalls" v1 pe_phone    calls Aya can make after saving at a phone (call packs)
  *   "bp"        v1  pe_bp       BP upgrades: ranks, quotes, checked purchases, pauses (preview)
+ *   "re_play"   v1  pe_re_play  an imported game being played: its room, enemy placements, defeats
+ *                               (game-neutral: its types and events are in re_play_api.h)
  *   "enemy_build" v1 pe_import  an imported enemy model built into an enemy pack now, if it isn't
  *
  * Providers (an import pack, a randomizer) register at their init, so they list "pe_collection"

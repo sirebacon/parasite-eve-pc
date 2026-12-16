@@ -66,9 +66,7 @@ typedef enum PeHookId {
     PE_HOOK_SLOT_DRAWN,  /* PeHookSlotDrawn: a bag or storage row was drawn (presentation only) */
     PE_HOOK_HP_LOSS, /* PeHookHpLoss: combat HP commit only; previous hook IDs unchanged */
     PE_HOOK_EQUIPMENT_GUARD, /* PeHookEquipmentGuard: nonzero refuses BEFORE native mutation */
-    PE_HOOK_TITLE_FRAME, /* int *: each title-menu frame; set to 1 after loading a save into the runtime
-                          * (as the card load does) to leave the title the way Continue does; appended,
-                          * previous hook IDs unchanged */
+    PE_HOOK_TITLE_FRAME, /* int *: PeTitleRequest; each title-menu frame */
     PE_HOOK_TEXT_STRETCH, /* PeHookTextStretch: the Unicode letters of an F1 C6 stretch; nonzero
                            * gives them (pe1/text_render.h) */
     PE_HOOK_TEXT_LETTER,  /* PeHookTextLetter: how a Unicode letter draws; nonzero handles it */
@@ -132,6 +130,10 @@ typedef enum PeHookId {
                           * that never got to its first frame has one too */
     PE_HOOK_HELD_WEAPON, /* PeHookHeldWeapon: the weapon in Aya's hand is about to be set up, in a battle or
                           * the field; a mod may give it another model and working space of its own */
+    PE_HOOK_AMMO_POOL, /* PeHookAmmoPool: which ammo pool record a weapon or ammo item uses
+                        * (Inv_AmmoPoolIndex); a mod's ammo scheme may pick another; appended */
+    PE_HOOK_SAVE_INVENTORY, /* int *: 0 before native card serialization, 1 after (including failure) */
+    PE_HOOK_TITLE_UI,    /* PeHookTitleUi: title screen overlay / switcher (stage 0 pre-FMV, 1 input, 2 RGB24 render) */
     PE_HOOK_COUNT
 } PeHookId;
 
@@ -204,6 +206,13 @@ typedef struct PeHookActorDraw {
     const void *view;    /* the entity view matrix (GteMatrix, then the projection distance) */
 } PeHookActorDraw;
 
+/* The ammo pool record (0..8 of g_InvSpecialItemRecords, -1 none) for `item`: `native` is the
+ * game's own choice; a handler may set `pool` to another record. */
+typedef struct PeHookAmmoPool {
+    const struct ItemDataRecord *item;
+    int native, pool;
+} PeHookAmmoPool;
+
 typedef struct PeHookStealResult {
     int item, success;
 } PeHookStealResult;
@@ -266,7 +275,7 @@ typedef struct PeHookSpellDone {
 } PeHookSpellDone;
 
 typedef struct PeHookEquipmentGuard {
-    int kind; /* 0 native value, 1 record, 2 Tools selections */
+    int kind; /* 0 native value, 1 record, 2 Tools selections, 3 transfer from bag */
     int value;
     const struct ItemDataRecord *record;
     unsigned selection;
@@ -417,6 +426,13 @@ typedef struct PeHookEnemyPower {
     int power;
 } PeHookEnemyPower;
 
+typedef enum PeTitleRequest {
+    PE_TITLE_STAY = 0,
+    PE_TITLE_CONTINUE = 1,
+    PE_TITLE_START_IMPORTED = 2,
+    PE_TITLE_LOAD_RE2 = 3
+} PeTitleRequest;
+
 typedef struct PeHookNewGame {
     int kind; /* PeNewGameKind */
 } PeHookNewGame;
@@ -511,6 +527,18 @@ typedef struct PeHookHeldWeapon {
     unsigned char *packets;
     int in_battle;        /* read only */
 } PeHookHeldWeapon;
+
+typedef struct PeHookTitleUi {
+    int stage;            /* 0 = before PE intro FMV, 1 = before list input, 2 = RGB24 draw before VSync */
+    int title_mode;       /* 1 on title screen, 0 on in-game save/load */
+    int menu_ready;       /* 1 when PE's top-level [parasite eve] menu rows are interactive */
+    int page;             /* stage 2: g_MemcardScreenPage (0 -> disp y=240, 1 -> disp y=0) */
+    unsigned pad;         /* stage 1: Draw_RemapStatusFlags() */
+    int suppress_native;  /* out (stage 1): nonzero skips MenuCard_HandleListInput() */
+    int reset_timer;      /* out (stage 1): nonzero holds g_MemcardScreenTimer = 0 */
+    int skip_intro_video; /* out (stage 0): nonzero skips PE's opening FMV */
+    int skip_redraw;      /* out (stage 1): nonzero skips MenuCard_RedrawImageNodes() while RE owns screen */
+} PeHookTitleUi;
 
 #ifdef PE_MODS
 #include <stddef.h>

@@ -1,0 +1,275 @@
+# RE-Play roadmap
+
+The big items left to build, in the order we plan to take them. Each has a short
+checklist to start from; when we pick one up, we break it down further (in its
+own doc, or here) before building. Tick a box with the commit that closes it.
+
+Where things stand (2026-12-07, PR #283): RE2 rooms are playable in PE. Every
+RE2 room-script opcode is handled, with none skipped. PE-style fights happen in
+RE rooms through battle phases 0-5. The shared RE code is kept apart from the
+PE1 adapter.
+
+---
+
+## 1. RE2 playtest and fixes
+
+Play through RE2 in PE and fix what turns up. Everything below this item is
+easier to judge after it.
+
+- [ ] Run [RE_PLAY_PLAYTEST.md](RE_PLAY_PLAYTEST.md) end to end: Scripts line,
+      fades, shake, vibration, weapon change, effects volume, heal and poison.
+- [ ] Note which effects that aren't drawn are actually missed (this sets the
+      order of item 4).
+- [ ] Fix what the playtest finds; re-run the failed lines.
+
+## 2. Finish RE2 battles
+
+Close the open exit checks in [RE_PLAY_BATTLES.md](RE_PLAY_BATTLES.md).
+
+- [x] Phase 4 full wave: `PeTripResult` tracks up to 16 room slots across a
+      wave (`pe_trip_add_slot`), `pe_enemy_battle.c` recycles freed dead foe
+      slots once their native death animation releases `g_BattleEnemySlots`, and
+      `pe_enemy_import.c` reports `battle_foe_died` once the slot is free so
+      >7 enemies roll in through the waiting list.
+- [x] Phase 4 floor check: verified via disc-backed `pe_re_battle_begin` floor
+      isolation test (`test-mod-re-session` on Disc 1 & Disc 2); in-game `1-03`
+      verification remains part of Item 1 playtesting.
+- [x] Phase 6: live boss roster integration (`pe_re_battle_begin` /
+      `pe_re_battle_step` accept `rules->boss` / `rules->joins_boss`, and
+      `pe_enemy_import.c` runs `PE_SCRIPTED_FIGHT` through the director so G
+      embryos join G while Alligator canister and Tyrant launcher stay armed).
+- [ ] S5 / D16: decide between a fixed battle scale and scaled weapon ranges,
+      based on how it plays.
+- [x] The off-screen target arrow: clamped vertically above PE's bottom battle
+      HUD (`y <= FIELD_H - 42`) in `pe_re_stage.c` (`draw_marks`).
+- [x] G4: positional sound at the off-map anchor — `backdrop_on()` in
+      `pe_re_stage.c` immediately publishes the anchored RE2 view matrix,
+      projection distance, and PE's standard `Akao_Calc3DPan` depth range
+      (`0x100..0x800`) from frame 0 and restores them in `backdrop_off()`.
+- [x] G5: place first-frame enemy packs with a fixed map of PE's battle VRAM —
+      `pe_vram_reserved()` in `pe_enemy_battle.c` hard-reserves PE1's display
+      buffers `(0,0,320,448)`, battle HUD & CLUT band `(0,448,320,64)`, font
+      pages `(320,0,192,256)`, and FieldFX pages `(832,256,192,256)`.
+      (2026-12-15: no longer needed. Packs moved to the shared texture memory's extra
+      pages, and that code is gone.)
+- [ ] Check Aya passing behind a foreground object in battle.
+
+## 3. Scripted enemies and bosses to match retail
+
+Replace the encounter-specific stand-ins with the enemies' own routines. Detail:
+"Scripted enemy and boss audit" in [RE2_SCENE_SCRIPTS.md](RE2_SCENE_SCRIPTS.md).
+
+- [x] Port the enemy-owned routines alongside the shared clip sampler: a
+      command, clip and completion event for each variant (`start_enemy_routine`
+      in `pe_re_scd.c`, exposed through `pe_re_scd_scene_actors`).
+- [x] Mr. X entrances (1-17, 2-0C, 2-0D, 5-07, 6-02).
+- [x] 4-0A Alligator: the approach clip (move 6), both defeat paths, and the
+      camera and input restoration.
+- [x] G forms: 5-00 and 5-09 (pods, shell, unfolding), 6-17 (lift), 7-04 (the
+      final form and the train).
+- [x] 7-02 Super Tyrant: entrance clip through the launcher to the exit.
+- [x] Window zombies and the Licker reveals (1-01, 1-0B, 2-04, 2-0E).
+- [x] Crows' flight (1-09), spiders mounting and dropping (3-02, 6-13).
+- [x] The replay coverage list in RE2_SCENE_SCRIPTS.md (`1-01` Kendo, `1-09`
+      crows, `2-04` Licker, `4-0A` Alligator, `7-02` Super Tyrant), verified
+      passing with 0 skipped opcodes on both RE2 discs in `test-mod-re-session`.
+
+## 4. Draw what the scripts set (PE1 renderer)
+
+The scripts already keep all of this in `PeReScdRun.looks`. PE1 draws none of
+it yet. Take them in the order the playtest showed they're missed.
+
+- [x] Per-line screen moves (`pe_re_scd_line`): the picture in strips, each mask
+      moved as its middle line (ReHost `screen_lines`). Not seen in game yet.
+- [x] Background scroll (Sce_scr_move): composed into `pe_re_scd_line` as
+      vertical wrap-scroll through `screen_lines` (zero extra VRAM).
+- [x] Actor shadows (Kage_set).
+- [x] Room lights per camera (Light_*_set and the *2 forms) on actors.
+- [x] 3D sprite effects (Sce_espr3d_on / on2): started as Sce_espr_on's sprites
+      (`start_effect` in `pe_re_scd.c`), so the existing effect renderer draws
+      them and Sce_espr_task ends them. The renderer's sprites face the camera,
+      so the 3D direction isn't used. (2026-12-16: the size now follows TRANS.C:
+      the record's 16-bit Bit is the effect's Mag, times the first move step's
+      Transx and Transy, and effects whose step sets Be_flg 0x200 are sized as
+      Esp_trans_3d does, by the projection distance. See item 10.)
+- [x] Esp_ctrl (Sce_espr_control): acts on matching `run->effects[]` entries
+      (stop, hide/show via `PeReEffect.hidden`, restart frame) in `pe_re_scd.c`
+      and `pe_re_stage.c`.
+- [x] Player and partner part transforms for attached effects: an effect on
+      the player's (0x40 | part) or partner's (0x80 | part) body names the RE2
+      part's joint (`PeReEffect.body_joint`); the PE1 stage puts it on Aya's
+      bone for that joint (`g_pe1_skeleton`, her last drawn pose). The partner
+      isn't drawn, so its effects stay at the partner's place.
+- [x] Head turns (Plc_neck) and part edits (Parts_set) on imported actors
+      (`pe_re_scd_neck`, `pe_re_scd_part_edits`, `PeReSceneActor.neck_*` /
+      `edit` / `part_hidden`, drawn in `pe_re_stage.c`). Aya is PE's own model and
+      the partner isn't drawn, so theirs are kept, not shown. Parts_set's fields are
+      read as the works' member numbers (0 Be_flg, 11-13 offset, 14-16 angles):
+      check that against the game. (2026-12-16: checked against the decompilation.
+      Parts_set has its own field numbers, PARTS_* in SCENARIO.H: 0-1 colour, 2-3
+      Be_flg, 4-6 angles. RE-Play now reads those; see item 10. Head turns now
+      step each frame as EM_SUB.C Rot_neck does: `pe_re_scd_neck_step`,
+      `pe_re_scd_neck_turn`.)
+- [x] Colour cycles (`Col_chg_set`: stepped in `pe_re_scd_tick`, exposed via
+      `pe_re_scd_color_tint` and `PeReSceneActor.color_tint`, applied in
+      `pe_re_stage.c`).
+- [x] The mirror (Mirror_set: dimmed actor reflections across `mirror.pos` via
+      `ReHost.set_mirror` in `pe_re_stage.c`) and water ripples (Mizu_div_set:
+      animated lower-screen horizontal sine strips composed in `pe_re_scd_line`).
+- [x] Door models (Door_model_set): run where RE2 runs them, in the door files'
+      own scenes (item 10, `pe_re_door`). A room's script that runs one draws
+      nothing in the room any more. Obj_model_set's scene objects aren't drawn yet.
+- [x] `Super_on` / `Super_set` full 3D rotation (pitch and roll as well as yaw
+      via PS1 `RotMatrix` order in `pe_re_scd.c`, `PeReSceneActor.dir_x/dir_z`,
+      and `pe_re_stage.c`).
+
+## 5. RE2 game features RE-Play doesn't have yet
+
+- [x] A map screen (`pe_re_session_format_map`, `open_map` in `pe_re_play.c`),
+      accessible from **Start (Status)** and opened automatically when a room
+      script fires `St_map_hint` (`PeReSession.map_hint`), showing visited rooms
+      from `Map_flg` and live exits (`visited` / `new`).
+- [x] Footstep sounds by floor (`pe_re_scd_floor_surface` reads RDT section 11
+      `FLR` zones + `Flr_set` switches; `pe_re_music_footstep` plays alternating
+      left/right `CORE` footsteps on player stride in `pe_re_play.c`).
+- [ ] Partner life (Evt_next2), if partners take damage in RE-Play.
+- [x] Map_flg (rooms visited), which also lets Extreme Battle roll its
+      placements (`first_visit`).
+- [x] Field ailments: PE clears every ailment and immunity when a fight starts
+      and on every way it ends (`Battle_ResetEnemyStats`), so RE2's `Poison_ck`
+      sees Aya unpoisoned in RE2 rooms. We keep PE's rule
+      ([RE_PLAY_BATTLES.md](RE_PLAY_BATTLES.md), Engine facts).
+
+## 6. Disc-backed verification
+
+Needs a machine with the RE2 discs (the Windows setup). Nothing here is new code.
+
+- [x] Gated `PE_TEST_RE2_DISC` sweeps: the five story routes (Leon A 84 rooms →
+      7-00, Leon B 74 rooms → 7-03, Claire A 86 rooms → 7-00, Claire B 97 rooms
+      → 7-03, HUNK 30 rooms → 1-1C) and the new-game sweep (`test-mod-re-session`
+      on Disc 1 & Disc 2, `test-mod-rdt` on RE1/RE2/RE3, `test-mod-import` on
+      Disc 2) verified passing on Windows.
+- [x] Audio cue coverage over every room and player variant
+      ([RE2_AUDIO.md](RE2_AUDIO.md), plan step 6), on both discs: 252 room
+      variants scanned (`4043` room sounds, `96` core sounds, `294` Leon + `609`
+      Claire XA voices, `3` core effect banks), `33/33` fired SE cues and `4/4`
+      disc-player XA cues resolved with 0 missing on both Disc 1 and Disc 2.
+- [ ] Common effect assets labelled against retail frames (RE2_SCENE_SCRIPTS.md).
+
+## 7. Portability clean-up
+
+Keep the shared code usable with any host game. The host and guest model is in
+[CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md).
+
+- [x] Source readers and the import menu use only the neutral mod API. The
+      guard covers every `pe_src_*` reader and rejects `pe_mod_host.h`.
+- [x] The shared and guest layers link with no host (`test-host-free-link`).
+- [x] Rename the RE2-specific names in shared code ("RE2 title menu",
+      `open_re2_load_screen`, the RE2 new-game actions in the title).
+- [x] Keep the portability guard and `CheckRePortability.cmake` passing.
+- [x] A second host adapter, or a stub one, to prove the `ReHost` boundary
+      ([RE_HOST_ADAPTERS.md](RE_HOST_ADAPTERS.md)).
+
+## 8. Disc-backed on-demand loading (replace bulk extraction)
+
+Move the importer store (`mods/import/core/pe_imp_store.c`) from bulk
+extract-once unpacking to on-demand reads directly from the player's mounted
+disc images / folders, keeping the neutral in-memory types and existing
+`pe_src_*` / `pe_re_play` interfaces intact
+([CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md)).
+
+- [x] Index-only disc scan: `pe_imp_scan()` writes only `discs.json`,
+      `sources.json`, and `catalog.json` (zero unpacked `<sha>/<dir>/*` files
+      on disk), records `(disc label, file path, reader format)` per asset, and
+      probes `.STR` movies in at most 64 sectors (`pe_imp_disc_probe_str`)
+      instead of reading multi-megabyte video files during scan.
+- [x] Pooled `PeImpDisc*` handle cache (`mods/import/core/pe_imp_disc_pool.{h,c}`):
+      per-thread 8-slot LRU pool with `stat()` size/mtime and catalog-save
+      invalidation for fast on-demand reads across multi-disc games and paired
+      files (`.RDT`/`.BSS`, `.EMD`/`.TIM`, `.VH`/`.VB`).
+- [x] Disc-backed `pe_imp_catalog_*` resolution in `pe_imp_store.c`: decode the
+      requested item on demand through its `PeImpReader` with a bounded
+      per-thread hot-file cache (4 slots, up to 2 MB each), falling back
+      transparently to legacy extracted store folders when `discs.json` or the
+      disc image is unavailable (`mod-import`, `mod-rdt`).
+- [x] Lazy build-on-first-use for expensive host-format packs (costumes and PE1
+      battle enemy packs via `enemy_ensure()`) and updated `F1 > Import`
+      (`mods/pe_import`) descriptions, signature bump (`store disc-backed-1`),
+      and handle-pool cleanup (`pe_imp_catalog_release()`).
+- [x] Incremental sector-by-sector playback streaming for `.STR` movies and
+      interleaved CD-XA audio (`PeImpMovieStream`, `pe_imp_catalog_movie_open`,
+      `pe_imp_disc_read_str_sector`): `pe_re_stage.c` streams video frames and
+      XA PCM directly from the disc image in a bounded ~75-sector lookahead
+      window without buffering the full `.STR` file in RAM, falling back
+      transparently to legacy extracted `movie.bin` stores (`mod-rdt`).
+
+## 9. Keep hosts and guests apart
+
+One relationship, host and guest ([CROSS_GAME_HOSTING.md](CROSS_GAME_HOSTING.md)).
+A new host, such as the RE2 PC port, writes only adapters. A new guest, such as
+PE1, writes only a reader. On our side, done: the host-free link and the mod
+framework's core (`pe_mod_core.c`, `pe_mod_menu.c`, `pe_mod_panel_core.c`,
+`pe_save_core.c`). Shared code needs no host mod (checked by the portability
+guard and the link test). Guest rigs name joints and the host supplies its
+skeleton; enemy sizes come from the guest's frame and the host's person height;
+neutral move picking (`pe_imp_enemy_pick_moves`) and custom host balance
+(`pe_imp_enemy_guess_with`) are split from PE1's defaults; and
+`CheckRePortability.cmake` accepts per-host forbidden lists (`-DHOST_RULES`).
+PE1's SDL3/PsyZ renderer (`pe_mod_panel.c`) and card-tail wrapper (`pe_save.c`)
+remain PE1's backend; the remaining open checklists in `CROSS_GAME_HOSTING.md`
+belong to a future second native port or a new guest reader.
+
+## 10. Match the decompiled game
+
+RE2's decompilation (khasinski/resident-evil-2-pc, used with permission) settles what
+RE-Play used to guess. `tools/re2_decomp_tables.py` reads it and writes
+`mods/pe_re_play/pe_re2_decomp.h` (opcodes, record sizes, SCENARIO.H constants) and
+[RE2_SCRIPT_COMMANDS.md](RE2_SCRIPT_COMMANDS.md) (every command, its decompiled function,
+and whether RE-Play's handler was checked). `test-re2-decomp` keeps RE-Play's sizes and
+citations in line with it. The game itself is still Capcom's.
+
+- [x] Generate the opcode numbers, record sizes and constants; RE-Play's opcode and
+      member numbers come from the generated header. Endif's size was 1, the game's 2.
+- [x] Parts_set reads PARTS_* fields (it read MEMBER_* numbers).
+- [x] Doors play RE2's door files' own scenes (the 3D door as you pass through):
+      `pe_re_door` runs the file's script (DoorScene SCN0) on the script
+      interpreter as tasks 10-13 at 60 frames a second (`pe_re_scd_door_start` /
+      `pe_re_scd_door_tick`), with DSce_work as Door_init sets it; its
+      Door_model_set places the file's models (`re2:doormodel/<nn>`), its Se_on
+      plays the file's sounds, and `ReHost.door_scene` draws them from the door's
+      fixed camera with its three lights (`pe_re_stage.c`, after DOOR.C Door_Trans
+      and DoorSort). Door_type 6 (no door), a door with no scene imported, another
+      game or a host without `door_scene` still fade through black. To check in
+      game (RE_PLAY_PLAYTEST.md): the picture, the camera, the timing, which sound
+      plays (sound n is taken as wave n + 1, a guess), and the locked-door message
+      (Dtex 0x32 and 0x34), which isn't drawn. Not copied: attr2 0x2000's z scale
+      and 0x20's subdivision.
+- [x] People's scripted walks (Plc_dest) play the clips Spl_sce04-09 play: the walk,
+      run and idle from sub bank 0, the back steps (modes 7 and 8) from the actor's own
+      bank (moves 0 and 1), forward. The scene told the host only a move number, which
+      it read from the start of all three of the model's move sets run together, so a
+      walk could play the back step (people walking backwards, as in Kendo's scene).
+      Scene actors now carry the bank, and the enemy reader also catalogs each set as
+      `re2:enemy/emNN/own`, `/sub0` and `/sub1`; a Model_type 0x40 person's own bank is
+      the player's moves (EM_SET.C). Not copied: HOLD_STEP repeating a back step.
+- [x] Every case in `pe_re_scd.c` names its decompiled file and function, and every
+      command RE-Play handles is marked matched or approximate in
+      `tools/re2_command_status.tsv` (44 matched, 92 approximate on 2026-12-16);
+      `test-re2-decomp` fails when either is missing. Fixed on the way: Set only
+      clears, sets or flips (0, 1, 7), and Work_set clears the work's speeds.
+- [x] 3D effect size (Sce_espr3d_on / on2, and Sce_espr_on's): Mag is the record's
+      16-bit Bit (0 draws nothing, as in the game), scaled by the first move step's
+      Transx / Transy (`pe_imp_re2_effect_motion`); a step with Be_flg 0x200 draws
+      at the projection distance's scale (TRANS.C Esp_trans_3d). Not run yet: the
+      move routines, child effects, Esp_call3D's turn (Cdir).
+- [x] Head turns (Plc_neck): each mode sets Neck_flg as the game does, and the head
+      turns toward its aim at the record's speed each frame, within 0x200 aside and
+      0x138 up or down (EM_SUB.C Rot_neck); nods (mode 3) and shakes (mode 4) play,
+      and Plc_ret lets the head come back. Not copied: mode 6 picking a target.
+- [ ] Which arm an attached effect sits on, and Mr. X's and the Alligator's
+      entrances, checked against the decompilation.
+- [ ] Work through the remaining approximate commands (the notes in
+      RE2_SCRIPT_COMMANDS.md say how each differs).
+- [ ] Run the decompiled handlers behind an adapter, starting with doors and effects.
+- [ ] Compare state traces with the RE2 port once it plays past the street.
+

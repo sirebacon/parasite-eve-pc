@@ -3,23 +3,23 @@
 # pe_hello is the example mod; add it to the list to build it. Language packs
 # are available in standard builds, but the original text remains the default and no pack ships.
 # pe_fonts adds F1 > Font (Original, or a picture from mods/fonts/); Original is the default.
-set(pe_default_mods pe_qol pe_rebalance pe_better_ai pe_mutation pe_economy pe_rewards pe_catalog pe_shops pe_collection pe_wardrobe pe_styles pe_stacks pe_warp pe_quicksave pe_cheats pe_phone pe_randomizer
+set(pe_default_mods pe_qol pe_rebalance pe_better_ai pe_mutation pe_economy pe_rewards pe_catalog pe_shops pe_collection pe_wardrobe pe_styles pe_stacks pe_warp pe_quicksave pe_cheats pe_ammo_types pe_phone pe_randomizer
     pe_src_re1 pe_src_re2 pe_src_re3 pe_src_dc1 pe_src_ff8 pe_import)   # F1 > Import: source games first, then the page
 if(NOT PE_PS5_GAME)
     list(PREPEND pe_default_mods pe_assets)
     list(REMOVE_ITEM pe_default_mods pe_import)
-    list(APPEND pe_default_mods pe_src_ff7 pe_import pe_lang pe_fonts pe_enemy_import pe_rooms)   # pe_enemy_import: F1 > PE Enhancements > Debug > Fights; pe_rooms: RE rooms (prototype); desktop only
+    list(APPEND pe_default_mods pe_src_ff7 pe_import pe_lang pe_fonts pe_enemy_import pe_re_play)   # pe_enemy_import: F1 > PE Enhancements > Debug > Fights; pe_re_play: play imported games (room runtime); desktop only
 endif()
 set(PE_MOD_LIST ${pe_default_mods} CACHE STRING "Mods built into the game (folder names)")
 
-# The world layer (PE_RE_PLAY, named for RE-Play, which builds on it): importing what only playing
-# another game's rooms needs (rooms, room logic, doors, items, audio, movies). OFF builds Model Import
-# alone: costumes, weapons and enemies from the other games' discs. ON keeps every current feature.
-option(PE_RE_PLAY "Build the world layer: import other games' rooms, audio and movies" ON)
+# RE-Play: playing imported games, and importing what only that needs (rooms, room logic, doors,
+# items, audio, movies). OFF builds Model Import alone: costumes and enemies from the other games'
+# discs, nothing that plays their rooms. ON keeps every current feature.
+option(PE_RE_PLAY "Build RE-Play: play imported games and import their rooms, audio and movies" ON)
 if(PE_RE_PLAY)
     add_compile_definitions(PE_RE_PLAY=1)
 else()
-    list(REMOVE_ITEM PE_MOD_LIST pe_rooms)
+    list(REMOVE_ITEM PE_MOD_LIST pe_re_play)
 endif()
 
 # Off: a release holds no translated files. Players add .pelang packs themselves (lang/ beside the
@@ -213,11 +213,25 @@ list(REMOVE_ITEM pe_enabled_mods pe_melee)
 if(PE_MELEE_PROTOTYPE)
     list(APPEND pe_enabled_mods pe_melee)
 endif()
+if(BUILD_TESTING OR "pe_re_play" IN_LIST pe_enabled_mods)
+    file(GLOB pe_re_play_core_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/pe_re_play/*.c")
+    add_library(pe-re-play-core OBJECT ${pe_re_play_core_sources})
+    target_include_directories(pe-re-play-core PRIVATE host import/core import/world)
+    add_dependencies(pe-re-play-core pe-re-portability)
+endif()
 set(pe_mod_sources ${pe_host_sources})
 set(pe_mod_decls "")
 set(pe_mod_refs "")
 foreach(mod IN LISTS pe_enabled_mods)
-    if(mod STREQUAL "pe_enemy_import")
+    if(mod STREQUAL "pe_re_play")
+        list(APPEND pe_mod_sources
+            pe_re_play/hosts/pe1/pe_re_play_mod.c
+            pe_re_play/hosts/pe1/re_host_pe1.c
+            pe_re_play/hosts/pe1/pe_re_stage.c
+            pe_re_play/hosts/pe1/pe_re_box.c
+            pe_re_play/hosts/pe1/pe_re_ammo.c
+            pe_re_play/hosts/pe1/pe_re_weapons.c)
+    elseif(mod STREQUAL "pe_enemy_import")
         file(GLOB mod_files CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_enemy_import/*.c)
         list(APPEND pe_mod_sources ${mod_files}
             pe_enemy_import/hosts/pe1/pe_enemy_import.c pe_enemy_import/hosts/pe1/pe_enemy_battle.c)
@@ -297,6 +311,9 @@ add_library(pe-mods OBJECT ${pe_mod_sources} ${CMAKE_CURRENT_BINARY_DIR}/pe_mod_
 set(pe_mod_runtime_objects $<TARGET_OBJECTS:pe-mods> $<TARGET_OBJECTS:pe-import-core>)
 if(PE_RE_PLAY)
     list(APPEND pe_mod_runtime_objects $<TARGET_OBJECTS:pe-import-world>)
+endif()
+if("pe_re_play" IN_LIST pe_enabled_mods)
+    list(APPEND pe_mod_runtime_objects $<TARGET_OBJECTS:pe-re-play-core>)
 endif()
 set(pe_mod_runtime_objects "${pe_mod_runtime_objects}" PARENT_SCOPE)
 add_dependencies(pe-mods pe-re-portability)
@@ -853,6 +870,77 @@ if(BUILD_TESTING)
     # The names of the parts of Aya's bodies, against the models on the disc.
     pe_feature_test(aya-bodies ${PROJECT_SOURCE_DIR}/tests/pe_mod_aya_bodies_test.c pe_wardrobe/adapters/pe1/pe1_bodies.c ${pe_import_sources})
     target_include_directories(test-mod-aya-bodies PRIVATE import/core import/targets/pe1 pe_wardrobe)
+    pe_feature_test(re-battle ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_battle_test.c
+        pe_re_play/pe_re_battle.c pe_re_play/pe_re_battle_re2.c
+        pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_zone.c
+        $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
+    target_include_directories(test-mod-re-battle PRIVATE host import/core pe_re_play)
+    # The shared and guest layers linked with no host (docs/CROSS_GAME_HOSTING.md): no engine headers,
+    # defines or libraries. With the mod framework's core and F1 rows, the headless RE host,
+    # tests/pe_null_host.c and the test's backend are the whole host contract.
+    file(GLOB pe_host_free_guests CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*/*.c)
+    if(PE_RE_PLAY)
+        file(GLOB pe_host_free_world CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*/world/*.c)
+        list(APPEND pe_host_free_guests ${pe_host_free_world})
+    endif()
+    file(GLOB pe_host_free_import CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/pe_import/*.c)
+    if(PE_RE_PLAY)
+        list(APPEND pe_host_free_import ${CMAKE_CURRENT_SOURCE_DIR}/pe_import/rooms/pe_import_rooms.c)
+    endif()
+    add_executable(test-host-free-link ${PROJECT_SOURCE_DIR}/tests/pe_host_free_link_test.c
+        ${PROJECT_SOURCE_DIR}/tests/pe_null_host.c ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
+        ${pe_import_core_sources} ${pe_import_world_sources} ${pe_host_free_guests}
+        ${pe_host_free_import} ${pe_re_play_core_sources} host/pe_trip_result.c host/pe_mod_core.c host/pe_mod_menu.c host/pe_mod_panel_core.c host/pe_save_core.c host/pe_tex_mgr.c)
+    target_compile_definitions(test-host-free-link PRIVATE PE_HEADLESS_REAL_MOD_CORE
+        PE_HOST_FREE_DIR="${CMAKE_CURRENT_BINARY_DIR}/host-free-link")
+    file(GLOB pe_host_free_guest_dirs LIST_DIRECTORIES true ${CMAKE_CURRENT_SOURCE_DIR}/pe_src_*)
+    # Only these: not the directory-wide PE1 target folder (import/targets/pe1).
+    set_property(TARGET test-host-free-link PROPERTY INCLUDE_DIRECTORIES
+        ${CMAKE_CURRENT_SOURCE_DIR}/host ${CMAKE_CURRENT_SOURCE_DIR}/import/core
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_re_play ${CMAKE_CURRENT_SOURCE_DIR}/pe_import ${pe_host_free_guest_dirs})
+    target_link_libraries(test-host-free-link PRIVATE SDL3::SDL3)
+    add_test(NAME mod-host-free-link COMMAND test-host-free-link)
+    # A standalone second ReHost adapter (mods/pe_re_play/hosts/stub/re_host_stub.c) proving the
+    # ReHost boundary (docs/RE_HOST_ADAPTERS.md) with no PE1 headers, libraries or host mods.
+    add_executable(test-re-host-stub ${PROJECT_SOURCE_DIR}/tests/pe_re_host_stub_test.c
+        pe_re_play/hosts/stub/re_host_stub.c
+        ${pe_import_core_sources} ${pe_import_world_sources} ${pe_re_play_core_sources} host/pe_trip_result.c host/pe_mod_core.c host/pe_mod_menu.c)
+    target_compile_definitions(test-re-host-stub PRIVATE
+        PE_RE_STUB_DIR="${CMAKE_CURRENT_BINARY_DIR}/re-host-stub")
+    set_property(TARGET test-re-host-stub PROPERTY INCLUDE_DIRECTORIES
+        ${CMAKE_CURRENT_SOURCE_DIR}/host ${CMAKE_CURRENT_SOURCE_DIR}/import/core
+        ${CMAKE_CURRENT_SOURCE_DIR}/pe_re_play ${CMAKE_CURRENT_SOURCE_DIR}/pe_re_play/hosts/stub)
+    target_link_libraries(test-re-host-stub PRIVATE SDL3::SDL3)
+    add_test(NAME mod-re-host-stub COMMAND test-re-host-stub)
+    # RE-Play's RE2 script tables against the decompilation's (pe_re2_decomp.h, generated by
+    # tools/re2_decomp_tables.py; docs/RE2_SCRIPT_COMMANDS.md). No disc and no decompilation needed.
+    add_executable(test-re2-decomp ${PROJECT_SOURCE_DIR}/tests/pe_re2_decomp_test.c)
+    set_property(TARGET test-re2-decomp PROPERTY INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/pe_re_play)
+    target_compile_definitions(test-re2-decomp PRIVATE PE_SOURCE_ROOT="${PROJECT_SOURCE_DIR}")
+    add_test(NAME mod-re2-decomp COMMAND test-re2-decomp "${PROJECT_SOURCE_DIR}")
+    # The play session (pe_re_play): zones, cameras and doors on a made-up room; with PE_TEST_RE2_DISC,
+    # RE2's rooms walked door by door from the street.
+    pe_feature_test(re-session ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_session_test.c
+        ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
+        pe_re_play/hosts/pe1/pe_re_play_mod.c
+        $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world> $<TARGET_OBJECTS:pe-re-play-core>
+        pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_rooms.c
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/world/pe_src_re2_items.c pe_src_re2/world/pe_src_re2_door.c)
+    target_sources(test-mod-re-session PRIVATE pe_src_re2/world/pe_src_re2_files.c pe_src_re2/world/pe_src_re2_sound.c)
+    target_sources(test-mod-re-session PRIVATE host/pe_trip_result.c pe_src_re2/pe_src_re2_enemies.c)   # the headless host's battle trip
+    target_include_directories(test-mod-re-session PRIVATE host import/core pe_src_re2 pe_re_play pe_enemy_import)
+    set_tests_properties(mod-re-session PROPERTIES TIMEOUT 600)
+    # A scripted run through RE2 from the street with the real session (tests/pe_re_route_test.c):
+    # doors, locks, pickups and item use as a player meets them; reports how far it gets.
+    pe_feature_test(re-route ${PROJECT_SOURCE_DIR}/tests/pe_re_route_test.c
+        ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
+        pe_re_play/hosts/pe1/pe_re_play_mod.c
+        $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world> $<TARGET_OBJECTS:pe-re-play-core>
+        pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_rooms.c
+        pe_src_re2/pe_src_re2_pld.c pe_src_re2/world/pe_src_re2_items.c pe_src_re2/world/pe_src_re2_door.c)
+    target_sources(test-mod-re-route PRIVATE host/pe_trip_result.c pe_src_re2/pe_src_re2_enemies.c)   # the headless host's battle trip
+    target_include_directories(test-mod-re-route PRIVATE host import/core pe_src_re2 pe_re_play pe_enemy_import)
+    set_tests_properties(mod-re-route PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77)   # 77: no RE2 disc set
     # Model audit (not pass/fail): every Model on PE_TEST_RE1/2/3_DISC checked and measured into a CSV
     # (PE_AUDIT_OUT), to plan the model clean-up layer. Run by hand: build test-mod-model-audit, run it.
     pe_feature_test(model-audit ${PROJECT_SOURCE_DIR}/tests/pe_model_audit.c ${pe_import_sources}
