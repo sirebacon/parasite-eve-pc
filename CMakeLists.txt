@@ -51,6 +51,14 @@ if(PE_MODS)
     add_compile_definitions(PE_MODS=1)
 endif()
 
+# RE-Play (mods/pe_re_play): plays rooms imported from other games. Experimental, so off by default:
+# OFF builds hold none of its code, the engine's RE-Play save and title code included. Even ON, the
+# game starts as plain Parasite Eve until the player turns RE-Play on in F1.
+option(PE_RE_PLAY "Build RE-Play (experimental): play rooms imported from other games" OFF)
+if(PE_MODS AND PE_RE_PLAY)
+    add_compile_definitions(PE_RE_PLAY=1)
+endif()
+
 # PsyZ belongs to the original game build, independently of the abandoned frontend.
 if(NOT PE_PS5_GAME)
     set(PSYZ_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/psyz)
