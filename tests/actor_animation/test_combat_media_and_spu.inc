@@ -3209,6 +3209,11 @@ static int original_item_random(void)
     return valid;
 }
 
+/* The child is meant to abort. It reports that with an exit code of its own: dying of the signal
+ * would leave a system crash report (and on macOS a crash dialog) on every run of this test. */
+enum { CHILD_ABORTED = 86 };
+static void child_aborted(int signal_number) { (void)signal_number; _Exit(CHILD_ABORTED); }
+
 static int script_movie_error_exit(const char *executable)
 {
     const char *args[]={executable,"--script-movie-error",NULL};
@@ -3219,12 +3224,7 @@ static int script_movie_error_exit(const char *executable)
     SDL_Process *process=SDL_CreateProcessWithProperties(properties);SDL_DestroyProperties(properties);
     if(!process){fprintf(stderr,"movie error child failed to start: %s\n",SDL_GetError());return 0;}
     int status=99;int waited=SDL_WaitProcess(process,true,&status);SDL_DestroyProcess(process);
-#ifdef _WIN32
-    int expected=3;
-#else
-    int expected=-SIGABRT;
-#endif
-    if(!waited || status!=expected){fprintf(stderr,"movie opcode failure did not terminate VM: %d\n",status);return 0;}
+    if(!waited || status!=CHILD_ABORTED){fprintf(stderr,"movie opcode failure did not terminate VM: %d\n",status);return 0;}
     puts("Original script error: movie failure terminates dispatcher instead of retrying or continuing the scene");return 1;
 }
 

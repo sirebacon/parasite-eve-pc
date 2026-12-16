@@ -1503,6 +1503,7 @@
     if(argc==2 && !strcmp(argv[1],"--fx-display")){if(!SDL_Init(SDL_INIT_EVENTS))return 43;ResetGraph(0);return original_gte_register_transfers() && original_fx_fog() && original_fx_display()?0:145;}
     if(argc==2 && !strcmp(argv[1],"--fx-camera"))return original_fx_node_pool() && original_fx_culling() && original_fx_camera_matrices()?0:143;
     if(argc==2 && !strcmp(argv[1],"--script-movie-error")){
+        signal(SIGABRT,child_aborted);
         u32 script[]={53|(1u<<13),0,47,32,0};FieldActor actor={0};
         ScriptNode node={.current.script=script,.active=1};
         g_CurrentEntity=&actor;g_ScriptNodePool=&node;g_GameStateFlags=0;g_CdImage=NULL;
