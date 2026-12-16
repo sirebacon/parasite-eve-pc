@@ -50,7 +50,7 @@ static int skins_own_build(const PeImpBuild *ctx, const char *asset_id, const ch
 static const PeImpTarget k_skins = {
     {PE_IMP_API_VERSION, sizeof(PeImpTarget)}, "skins", 3, PE_IMP_MODEL, "Build as a costume", 1, skins_build};
 static const PeImpTarget k_skins_own = {
-    .api = {PE_IMP_API_VERSION, sizeof(PeImpTarget)}, .module = "skins_own", .version = 5, .consumes = PE_IMP_MODEL,
+    .api = {PE_IMP_API_VERSION, sizeof(PeImpTarget)}, .module = "skins_own", .version = 6, .consumes = PE_IMP_MODEL,
     .verb = "Build as a costume, keeping its proportions", .needs_rig = 1, .build = skins_own_build,
     .variant_tag = "own", .variant_name = "own proportions"};
 

@@ -171,6 +171,8 @@ int pe1_anim_check(PeImpPe *pe, const PeSkinOut *built, void (*each)(void *, con
         if (pe_imp_pe_image(pe, k_skeleton[i].image, &c.blob[i]) || model_of(&c.blob[i], &c.own[i]) || c.own[i].parts != k_skeleton[i].parts)
             FAIL("the game's models of Aya are unreadable");
     if (model_of(&built->model, &c.skin) || c.skin.parts != k_skeleton[0].parts) FAIL("the costume's model is unreadable");
+    for (int p = 0; p < c.skin.parts; p++)      /* the game places only a drawn part's points: others' faces fly across the screen */
+        if (c.skin.ptab[p].vc && c.skin.ptab[p].vis != 1) FAIL("the costume has points on a part the game doesn't draw");
     {                                           /* her height, standing */
         const Row idle = row_by_id(&c.blob[0], IDLE_ROW);
         const PeImpBuf b = {(uint8_t *)idle.b, idle.n};
