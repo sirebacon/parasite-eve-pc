@@ -18,7 +18,10 @@ static int init(void)
     if (pe_mod_path(store, sizeof store, "import/store") || pe_re_play_init(store)) return 1;
     const PeRePlayControls *controls = pe_re_play_controls();
     pe_menu_begin(PAGE);
-    pe_menu_top_page(PAGE, "Walk the rooms of a game you imported, as Aya.", 63);
+    pe_menu_top_page(PAGE, "Experimental. Walk the rooms of a game you imported, as Aya.", 63);
+    pe_menu_register_toggle_key(0, "re_play.enabled", "RE-Play (experimental)",
+                                "Experimental, off by default. On lets you start imported games here and from the "
+                                "title screen. Off, the game stays plain Parasite Eve.", controls->opted_in, NULL);
     pe_menu_register_dynamic_choice(0, "Game", "A game imported from your own disc (F1 > Import).", controls->pick,
                                     PE_RE_GAMES, controls->game_count, controls->game_name);
     pe_menu_register_int(0, "Scenario", "RE2: 0 Leon, 1 Claire.", controls->player, 0, 1, 1);

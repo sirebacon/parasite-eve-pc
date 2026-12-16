@@ -181,7 +181,7 @@ int MemCard_GetPortSequence(int port);
 void Save_SetTitleStyleFlag(int value);
 
 MemCardSaveSlot *MemCard_GetSlot(unsigned int port, int slot);
-#ifdef PE_MODS
+#ifdef PE_RE_PLAY   /* RE-Play's RE2 saves (mods/pe_re_play); not in a build without it */
 const char *MemCard_GetImportedLocation(unsigned port, int slot);
 int Menu_IsRe2CardLoad(void);
 void Menu_OpenRe2CardLoad(void);

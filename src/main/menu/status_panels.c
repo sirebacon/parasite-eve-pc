@@ -1,7 +1,7 @@
 #include "pe1/geom_state.h"
 #include "pe1/pe_image.h"
 #include "pe_hooks.h"
-#ifdef PE_MODS
+#ifdef PE_RE_PLAY
 #include "../../../mods/host/pe_gametext.h"
 #endif
 #include "common.h"
@@ -391,7 +391,7 @@ void Menu_DrawSaveSlotEntry(s32 arg0) {
     slot = MemCard_GetSlot(g_MenuActiveWidget->selected_base - 0x25, index);
     if (slot != NULL) {
         state = slot->state;
-#ifdef PE_MODS
+#ifdef PE_RE_PLAY
         if (Menu_IsRe2CardLoad() && !MemCard_GetImportedLocation(g_MenuActiveWidget->selected_base - 0x25, index))
             state = MEMCARD_SLOT_EMPTY;
 #endif
@@ -407,7 +407,7 @@ void Menu_DrawSaveSlotEntry(s32 arg0) {
                 Draw_OffsetCursor(2, 2);
             }
             Draw_OffsetCursor(2, 2);
-#ifdef PE_MODS
+#ifdef PE_RE_PLAY
             const char *location = MemCard_GetImportedLocation(g_MenuActiveWidget->selected_base - 0x25, index);
             if (location) {
                 unsigned char text[32];

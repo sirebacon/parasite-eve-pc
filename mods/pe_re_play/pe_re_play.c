@@ -53,6 +53,10 @@ static void checkpoint_path(char *out, size_t n) { snprintf(out, n, "%s/../re_pl
 static const ReHostProgress s_progress = {"pe_re_play/progress", PE_RE_SAVE_VERSION, PE_RE_SAVE_VERSION,
                                           sizeof s_saved, s_saved, pe_re_save_upgrade};
 static int s_registered, s_enabled, s_resume;
+/* RE-Play is experimental: nothing of it runs, the title switcher included, until the player turns
+ * it on in F1 (saved under a fixed key, so it stays on). s_shell_only: what's being played started
+ * from the title or a save made in it, so no host game is underneath to fall back to. */
+static int s_opted_in, s_shell_only;
 static int s_playing, s_cross_held, s_square_held, s_reshown, s_start_pending;
 static int s_start_held, s_select_held;          /* Start: the status screen; Select: the pause menu */
 static const unsigned *s_opening_movies;
@@ -85,6 +89,13 @@ static const char *game_name(unsigned i) {
 }
 
 /* In the game's dialogue band; a toast if no box can be had (the font not loaded yet). */
+static int opted_in(void) {
+    if (s_opted_in) return 1;
+    snprintf(s_status, sizeof s_status, "RE-Play is off. Turn on RE-Play (experimental) in F1 first.");
+    pe_toast(s_status);
+    return 0;
+}
+
 static void say(const char *text) {
     if (!re_host()->say(text)) pe_toast(text);
 }
@@ -995,13 +1006,20 @@ static void show_room(int place) {
     pe_re_room_id(s_session.game->game, s_session.stage, s_session.room, room, sizeof room);
     if (re_host()->show_room(room, s_session.logic, s_session.camera, s_session.floor, place, s_session.x, s_session.z,
                          s_session.facing, why, sizeof why)) {
-        snprintf(s_status, sizeof s_status, "Stopped: %s.", why);
+        const ReHost *host = re_host();
+        const int to_title = s_shell_only && RE_HOST_HAS(host, return_to_title);
+        if (to_title) snprintf(s_status, sizeof s_status, "Couldn't load the room (%s). Back to the title.", why);
+        else snprintf(s_status, sizeof s_status, "Couldn't load the room (%s). Back to %s.", why, host_game_name());
+        pe_toast(s_status);
+        pe_mod_log(MOD_ID, "%s", s_status);
         pe_re_door_cancel();
         re_host()->hide_room();
         if (RE_HOST_HAS(re_host(), weapon_unload)) re_host()->weapon_unload(0);
         pe_re_session_end(&s_session);
         s_playing = 0;
         pe_re_music_stop();
+        if (to_title) host->return_to_title();
+        s_shell_only = 0;
         return;
     }
     re_host()->player_pose(&s_session.x, &s_session.z, &s_session.facing);
@@ -1237,7 +1255,8 @@ static void start_game(const PeReGame *game, unsigned player, int scenario_b, co
         if (!s_title_ui_synced) sync_title_ui_info();
         pe_re_title_remember_game_id(&s_title_ui, s_session.game->game);
     }
-    if (host->start_from_title && host->start_from_title()) {
+    s_shell_only = host->start_from_title && host->start_from_title();
+    if (s_shell_only) {
         snprintf(s_status, sizeof s_status, "Starting %s...", s_session.game->title);
     } else if (!host->start_ready || host->start_ready()) {
         advance_start();
@@ -1251,7 +1270,7 @@ static void start_game(const PeReGame *game, unsigned player, int scenario_b, co
 
 static void start(void)
 {
-    if (s_battle_paused) return;
+    if (s_battle_paused || !opted_in()) return;
     list_games();
     if (s_game_pick >= s_offers) { snprintf(s_status, sizeof s_status, "Import a game first (F1 > Import)."); return; }
     const PeReGame *game = s_offer[s_game_pick];
@@ -1266,7 +1285,7 @@ static void start(void)
 static void resume(void) {
     PeReSaved saved;
     char why[200] = "";
-    if (s_battle_paused) return;
+    if (s_battle_paused || !opted_in()) return;
     s_resume = 0;
     if (pe_re_save_decode(s_saved, &saved) || !saved.game) {
         snprintf(s_status, sizeof s_status, "Nothing to continue in this save.");
@@ -1279,6 +1298,7 @@ static void resume(void) {
     stop();
     if (pe_re_session_resume(&s_session, s_store, &saved, why, sizeof why)) {
         snprintf(s_status, sizeof s_status, "Couldn't continue: %s.", why);
+        pe_toast(s_status);
         return;
     }
     s_playing = 1, s_cross_held = 1;
@@ -1299,6 +1319,7 @@ static void open_title(void)
 {
     const ReHost *host = re_host();
     if (s_battle_paused || pe_re_door_busy() || host->dialogue_busy() || s_typing != TYPE_NONE) return;
+    if (!opted_in()) return;
     if (!pe_re_imported(s_store, pe_re_game_named("re2"))) {
         pe_toast("Import Resident Evil 2 first.");
         return;
@@ -1392,8 +1413,9 @@ static void sync_title_ui_info(void) {
         s_title_ui_synced = 1;
         pe_re_title_set_host_game(&s_title_ui, RE_HOST_HAS(re_host(), game) ? re_host()->game : NULL);
         pe_re_title_clear_games(&s_title_ui);
-        /* Register only imported playable games (RE1/RE3 appear automatically once playable). */
-        for (int i = 0; i < PE_RE_GAMES; ++i) {
+        /* Register only imported playable games (RE1/RE3 appear automatically once playable), and
+         * none while RE-Play is off: the title is then plain Parasite Eve. */
+        for (int i = 0; s_opted_in && i < PE_RE_GAMES; ++i) {
             const PeReGame *g = pe_re_game(i);
             if (!g || !g->playable) continue;
             if (pe_re_imported(s_store, g)) {
@@ -1425,6 +1447,7 @@ static void on_title_ui_event(ReHostTitleEvent *ev, void *user) {
     if (act == RE_TITLE_ACT_NONE) return;
 
     const ReHost *host = re_host();
+    if (!s_opted_in) return;
     if (act == RE_TITLE_ACT_NEW_GAME) {
         const PeReGame *game = pe_re_game_named(game_id ? game_id : "re2");
         if (game && game->playable) {
@@ -1436,6 +1459,7 @@ static void on_title_ui_event(ReHostTitleEvent *ev, void *user) {
     } else if (act == RE_TITLE_ACT_CONTINUE) {
         if (host->start_from_title && host->start_from_title()) {
             s_title = TITLE_STARTING, s_title_choice = TITLE_CONTINUE, s_title_wait = 0;
+            s_shell_only = 1;
         }
     } else if (act == RE_TITLE_ACT_LOAD_CARD && RE_HOST_HAS(host, open_load_screen)) {
         host->open_load_screen();
@@ -1469,6 +1493,14 @@ static int on_save_read(void *ctx, void *user) {
         s_opening_movies = NULL;
     }
     s_resume = !pe_re_save_decode(s_saved, &saved) && saved.game && saved.playing;
+    if (s_resume && !s_opted_in) {     /* kept in the save, untouched, until RE-Play is turned on */
+        s_resume = 0;
+        snprintf(s_status, sizeof s_status, "This save was in %s. Turn on RE-Play (experimental) in F1, then Continue.",
+                 saved.game->title);
+        pe_toast(s_status);
+        return 0;
+    }
+    s_shell_only = s_resume;
     if (s_resume && saved.game) {
         if (!s_title_ui_synced) sync_title_ui_info();
         pe_re_title_remember_game_id(&s_title_ui, saved.game->game);
@@ -2160,6 +2192,7 @@ const PeRePlayControls *pe_re_play_controls(void)
         .enemy_debug_slot = &s_enemy_debug_slot,
         .text_enemy_movement = text_enemy_movement,
         .bug_report = request_bug_report,
+        .opted_in = &s_opted_in,
     };
     return &controls;
 }

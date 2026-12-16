@@ -37,10 +37,16 @@ reaches into a guest's internals.
 
 `-DPE_IMPORT_WORLD=OFF` builds Model Import alone: costumes and enemies from the other games' discs,
 without the world layer (layers 2b and 3b left out, and F1 > Import > Rooms with them). The default,
-ON, builds both. The rule between them is one-way: RE-Play may call Model Import (the store,
-registry, models), never the reverse. RE-Play adds itself through `pe_imp_add_type` (the store's
+ON, builds the world layer too. RE-Play is experimental and has its own option, `-DPE_RE_PLAY=ON`,
+off by default: an OFF build holds none of its code, the engine's RE-Play save and title code
+included, and it needs the world layer. Even ON, the game stays plain Parasite Eve until the player
+turns on F1 > Play imported games > RE-Play (experimental); a save with RE-Play progress then waits
+for that switch instead of resuming. A room that fails to load ends the trip with a message: back
+to the Parasite Eve room, or to the title when the trip started there. The rule between Model
+Import and RE-Play is one-way: RE-Play may call Model Import (the store, registry, models), never
+the reverse. RE-Play adds itself through `pe_imp_add_type` (the store's
 loaders for its asset types), `pe_imp_add_reader`, and `pe_src_<game>_world_init`. CI builds and
-tests the OFF configuration in the Linux no-downloads job.
+tests the OFF configuration and a `PE_RE_PLAY=ON` build in the Linux no-downloads job.
 
 The rows marked "no engine" are checked by `mods/cmake/CheckRePortability.cmake`,
 and `tests/pe_re_portability_guard_test.cmake` keeps the check honest. A file

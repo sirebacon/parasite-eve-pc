@@ -239,6 +239,10 @@ typedef struct ReHost {
      * lights (D_LIGHTMATRIX, D_COLORMATRIX, ambient 0x44 or 0x88 with attr2 0x1000). The scripts' screen
      * fades come through screen_fade as in a room. Sent every frame of the scene; on 0 ends it. */
     void (*door_scene)(int on, const struct PeReDoorModelDraw *doors, int count);
+    /* Optional. Leave for the host's own title screen, the way its soft reset does, once the field
+     * can be left. The runtime asks only when a room failed to load and no host game was underneath
+     * (it was started from the title), so nothing of the host's is lost. */
+    void (*return_to_title)(void);
 } ReHost;
 
 /* The host links exactly one implementation. The table lasts for the process. */

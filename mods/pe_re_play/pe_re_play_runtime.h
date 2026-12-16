@@ -42,6 +42,7 @@ typedef struct PeRePlayControls {
     int *enemy_debug_slot;
     void (*text_enemy_movement)(char *, unsigned);
     void (*bug_report)(void);          /* write a tester's bug report (the host's folder) */
+    int *opted_in;                     /* RE-Play (experimental) is on: nothing starts until it is */
 } PeRePlayControls;
 
 int pe_re_play_init(const char *store);

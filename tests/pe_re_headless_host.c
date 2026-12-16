@@ -196,6 +196,12 @@ int pe_menu_register_int(const char *sub, const char *label, const char *desc,
 int pe_menu_register_toggle(const char *sub, const char *label, const char *desc, int *value, PeMenuPerFrame fn) {
     (void)sub; (void)label; (void)desc; (void)value; (void)fn; return 0;
 }
+int pe_menu_register_toggle_key(const char *sub, const char *key, const char *label, const char *desc, int *value,
+                                PeMenuPerFrame fn) {
+    (void)sub; (void)label; (void)desc; (void)fn;
+    if (!strcmp(key, "re_play.enabled")) *value = 1;  /* the player has turned RE-Play (experimental) on */
+    return 0;
+}
 int pe_menu_register_info(const char *sub, const char *label, const char *desc, PeMenuText fn) {
     (void)sub; (void)label; (void)desc; (void)fn; return 0;
 }
@@ -665,6 +671,7 @@ int re_headless_smoke(const char *store, unsigned scenario) {
     if (!init_result) {
         const PeRePlayControls *controls = pe_re_play_controls();
         *controls->player = (int)scenario;
+        *controls->opted_in = 1;                       /* RE-Play (experimental) turned on in F1 */
         controls->start();
         frames(2, 0);
         explored = s.active && !s.start && !s.progress && !s.saves && !strcmp(s.room, "re2:room/100");

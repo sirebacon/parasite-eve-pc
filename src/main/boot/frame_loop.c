@@ -94,6 +94,11 @@ int (*g_BootMovieSkipConfirm)(void);
 static int s_skip_prologue;
 
 void Boot_RequestPrologueSkip(void) { s_skip_prologue = 1; }
+#ifdef PE_RE_PLAY
+static int s_return_to_title;
+
+void Boot_RequestReturnToTitle(void) { s_return_to_title = 1; }
+#endif
 void (*g_BootSceneStarted)(void);
 int (*g_BootTestSave)(void);
 
@@ -221,6 +226,12 @@ int Boot_RunFrame(void)
                 (g_FieldPadBits & 0x0F000006u) == 0x0F000006u) {
                 Boot_Shutdown();
             }
+#ifdef PE_RE_PLAY
+            else if (s_return_to_title && !(g_GameStateFlagsWord & 0x4200)) {
+                s_return_to_title = 0;
+                Boot_Shutdown();
+            }
+#endif
             if (!(state->flags & 0x100)) {
                 Boot_FinishFrame();
             }
