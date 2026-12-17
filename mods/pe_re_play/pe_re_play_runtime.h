@@ -43,6 +43,7 @@ typedef struct PeRePlayControls {
     void (*text_enemy_movement)(char *, unsigned);
     void (*bug_report)(void);          /* write a tester's bug report (the host's folder) */
     int *opted_in;                     /* RE-Play (experimental) is on: nothing starts until it is */
+    int *melee_look;                   /* show the source game's melee weapon (RE2's knife) in the hand: 1, or keep the host's */
 } PeRePlayControls;
 
 int pe_re_play_init(const char *store);
