@@ -21,10 +21,10 @@
 #include "import_host.h"
 #include "pe_re_play_runtime.h"
 
-extern const PeMod pe_mod_pe_src_re1, pe_mod_pe_src_re2, pe_mod_pe_src_re3, pe_mod_pe_src_dc1,
+extern const PeMod pe_mod_pe_src_glb, pe_mod_pe_src_re1, pe_mod_pe_src_re2, pe_mod_pe_src_re3, pe_mod_pe_src_dc1,
     pe_mod_pe_src_ff7, pe_mod_pe_src_ff8, pe_mod_pe_import;
 
-static const PeMod *const s_mods[] = { &pe_mod_pe_src_re1, &pe_mod_pe_src_re2, &pe_mod_pe_src_re3,
+static const PeMod *const s_mods[] = { &pe_mod_pe_src_glb, &pe_mod_pe_src_re1, &pe_mod_pe_src_re2, &pe_mod_pe_src_re3,
                                         &pe_mod_pe_src_dc1, &pe_mod_pe_src_ff7, &pe_mod_pe_src_ff8,
                                         &pe_mod_pe_import, NULL };
 
@@ -280,8 +280,8 @@ int main(void) {
     pe_imp_mkdirs(PE_HOST_FREE_DIR);                         /* the "preferences" folder: the build's */
     pe_mod_core_open(PE_HOST_FREE_DIR "/prefs.ini", 0);
     pe_mod_core_start_mods(s_mods);                          /* every init, in dependency order */
-    CHECK(pe_mod_core_count() == 7);
-    CHECK(pe_mod_core_running_count() == 6);                 /* all but FF7's reader */
+    CHECK(pe_mod_core_count() == 8);
+    CHECK(pe_mod_core_running_count() == 7);                 /* all but FF7's reader */
     /* The import menu needs only the guest readers: it runs on a host with none of PE1's mods. */
     CHECK(pe_mod_is_running("pe_src_re2") && pe_mod_is_running("pe_src_ff8") && pe_mod_is_running("pe_import") && !pe_mod_is_running("pe_src_ff7"));
     CHECK(pe_mod_requested("pe_src_re1") && !pe_mod_requested("pe_src_ff7"));

@@ -13,7 +13,7 @@ if(DEFINED ROOT)
 else()
     set(mods "${CMAKE_CURRENT_LIST_DIR}/..")
 endif()
-file(GLOB_RECURSE importer "${mods}/import/core/*.c" "${mods}/import/core/*.h" "${mods}/import/world/*.c" "${mods}/import/world/*.h")
+file(GLOB_RECURSE importer "${mods}/import/core/*.c" "${mods}/import/core/*.h" "${mods}/import/model/pe_*.c" "${mods}/import/model/pe_*.h" "${mods}/import/world/*.c" "${mods}/import/world/*.h")
 file(GLOB runtime "${mods}/pe_re_play/*.c" "${mods}/pe_re_play/*.h")
 file(GLOB_RECURSE readers "${mods}/pe_src_*/*.c" "${mods}/pe_src_*/*.h")
 
