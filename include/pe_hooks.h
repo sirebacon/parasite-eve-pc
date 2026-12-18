@@ -134,6 +134,7 @@ typedef enum PeHookId {
                         * (Inv_AmmoPoolIndex); a mod's ammo scheme may pick another; appended */
     PE_HOOK_SAVE_INVENTORY, /* int *: 0 before native card serialization, 1 after (including failure) */
     PE_HOOK_TITLE_UI,    /* PeHookTitleUi: title screen overlay / switcher (stage 0 pre-FMV, 1 input, 2 RGB24 render) */
+    PE_HOOK_PLAYER_DEFEAT, /* NULL, after revival checks. Consume to defer cleanup one frame. */
     PE_HOOK_COUNT
 } PeHookId;
 
