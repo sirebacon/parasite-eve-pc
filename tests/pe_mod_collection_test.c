@@ -1,7 +1,9 @@
 /* Collection and Wardrobe fixture: both mods' production registries, profiles and PE packs (each
  * its own translation unit), reached only the way another mod would (services, hooks, F1 rows),
  * with the host and game isolated. The two are separate mods since November 2026; the Wardrobe's
- * profile is imported once from the Collection's (pe_wardrobe_profile.c). */
+ * profile is imported once from the Collection's (pe_wardrobe_profile.c). The Wardrobe core is
+ * game-agnostic; the real PE1 adapter (adapters/pe1/pe1_wardrobe_adapter.c, pe1_costumes.c) is
+ * registered as in the game, so its bank validation and player-bank hook are covered here. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +16,8 @@
 #include "pe_model.h"
 #include "pe_wardrobe.h"
 #include "pe1/game_state.h"
+#include "pe1/psyq_gpu.h"
+#include "pe1/render_prim.h"
 
 extern const PeMod pe_mod_pe_collection;
 extern const PeMod pe_mod_pe_wardrobe;
@@ -26,10 +30,26 @@ Pe1GameState g_GameState;
 GameStateBlock g_GameStateBlock;
 BattleEnemySlot g_BattleEnemySlots[7];
 struct FieldActor *g_FieldActorListHead;
+int g_ActiveDrawSlot;
+static RenderNativeTag s_ordering[8];
+static RenderSpritePacket s_glyphs[5];
+static unsigned s_glyph_count;
+
+u_short GetTPage(int tp, int abr, int x, int y) { (void)tp; (void)abr; (void)x; (void)y; return 0; }
+u_short GetClut(int x, int y) { (void)x; (void)y; return 0; }
+void Draw_InitDrawModeSprtPacket(void *packet, int page) { (void)packet; (void)page; }
+void AddPrim(void *ot, void *primitive) {
+    const RenderPagedSpritePacket *packet = primitive;
+    assert(ot == s_ordering + 4 && s_glyph_count < 5);
+    s_glyphs[s_glyph_count++] = packet->sprite;
+}
 static int s_room = 374;
 static char s_dir[512];
 static uint32_t s_junk = 1000;
 
+void pe1_weapon_worn_register(const char *mod_id) { (void)mod_id; }   /* tests/pe_mod_weapon_worn_test.c */
+int pe1_weapon_worn_on(void) { return 0; }
+void pe1_weapons_register(void) {}          /* pe1_weapons.c: tests/pe_mod_weapon_view_test.c */
 int pe_game_loaded(void) { return 1; }
 int pe_free_field(void) { return !(g_GameStateFlags & 0x2006u) && !(g_GameStateFlagsWord & 0xB600u); }   /* as host/pe_game.c */
 int pe_save_loaded(void) { return 1; }
@@ -65,7 +85,12 @@ int pe_mod_path(char *out, size_t size, const char *file) { snprintf(out, size, 
 void pe_mod_log(const char *m, const char *f, ...) { (void)m; (void)f; }
 void pe_log(const char *t, const char *f, ...) { (void)t; (void)f; }
 void pe_toast(const char *t) { (void)t; }
-int pe_menu_register_toggle(const char *s, const char *l, const char *d, int *f, PeMenuPerFrame p) { (void)s; (void)l; (void)d; (void)f; (void)p; return 0; }
+static int *s_kill_popups;
+int pe_menu_register_toggle(const char *s, const char *l, const char *d, int *f, PeMenuPerFrame p) {
+    (void)s; (void)d; (void)p;
+    if (!strcmp(l, "Kill progress popups")) s_kill_popups = f;
+    return 0;
+}
 static PeMenuAction unlock_costumes, lock_costumes, unlock_bestiary, reset_bestiary;
 static PeMenuAction reset_wardrobe, reset_collection;
 int pe_menu_register_action(const char *s, const char *l, const char *d, PeMenuAction a) {
@@ -91,11 +116,27 @@ int pe_menu_register_tick(PeMenuPerFrame f) { assert(s_nticks<16);s_ticks[s_ntic
 int pe_menu_register_live_int(const char *s, const char *l, const char *d, int lo, int hi, int st, PeMenuGet g, PeMenuSet t) {
     (void)s; (void)l; (void)d; (void)lo; (void)hi; (void)st; (void)g; (void)t; return 0;
 }
+extern const char *pe_pack_pe1_costume_key(int index);
 void pe_wardrobe_menu_register(const char *m) { (void)m; }   /* the menu screen: drawing only */
 void pe_bestiary_menu_register(const char *m) { (void)m; }   /* the Bestiary screen: drawing only */
-void pe_skin_register(const char *m) { (void)m; }            /* the loader: game buffers, VRAM */
-int pe_skin_available(const char *folder) { return strcmp(folder, "test_skin") == 0; }
-int pe_skin_instant(void) { return 0; }
+void pe1_skin_register(const char *m) { (void)m; }           /* the loader: game buffers, VRAM */
+void pe_pe1_skin_builder_register(const char *m) { (void)m; }
+int pe1_skin_available(const char *folder) { return strcmp(folder, "test_skin") == 0; }
+int pe1_skin_on_disk(const char *folder) { return pe1_skin_available(folder); }
+int pe1_skin_ensure(const char *folder, char *why, size_t size) { (void)why; (void)size; return pe1_skin_available(folder); }
+int pe1_skin_preview_source(const char *folder, PeModelSource *out) {
+    if (!pe1_skin_available(folder) || !out) return 0;
+    memset(out, 0, sizeof *out); out->kind = PE_MODEL_SKIN; out->folder = folder; return 1;
+}
+int pe1_skin_rebuild_ready(const char *folder) { (void)folder; return 0; }
+void pe1_skin_invalidate_cache(const char *folder) { (void)folder; }
+int pe1_skin_appearance_ready(const PeCostume *c) { (void)c; return 1; }
+const void *pe1_skin_weapon_move(int kind, unsigned row) { (void)kind; (void)row; return NULL; }
+int pe1_skin_register_builder(const PeSkinAutoBuilder *b) { (void)b; return 0; }
+int pe_pe1_skin_rebuild_one(const char *folder, char *why, size_t size) { (void)folder; (void)why; (void)size; return 0; }
+int pe_pe1_skin_build_all(int *b, int *s, int *f) { if (b) *b = 0; if (s) *s = 0; if (f) *f = 0; return 0; }
+static int s_instant;
+int pe1_skin_instant(void) { return s_instant; }
 void pe_packs_scan(void) {}                                   /* character packs: their own test */
 void pe_packs_register(void) {}
 void pe_packs_page_register(void) {}
@@ -353,7 +394,33 @@ int main(void) {
     }
     assert(b->map(999, 0x42, zombie));
     s_room = 999;
-    for (i = 0; i < 5; ++i) kill_once(0, 0x42);
+    {
+        BattleEntity enemy = {0};
+        enemy.core = (Combatant *)&g_BattleEnemySlots[0].combatant;
+        enemy.renderObject.projected_target_x = 160;
+        enemy.renderObject.projected_target_y = 110;
+        g_FieldActorListHead = (struct FieldActor *)&enemy;
+        g_GameState.render_buffers.ordering[0] = s_ordering;
+        for (i = 0; i < 4; ++i) kill_once(0, 0x42);
+        s_hook[PE_HOOK_BATTLE_HUD](NULL, NULL);
+        assert(s_glyph_count == 3 && s_glyphs[0].u == 4 * 8 && s_glyphs[1].u == 10 * 8 &&
+               s_glyphs[2].u == 5 * 8 && s_glyphs[0].y < 110);
+        assert(s_glyphs[0].color.bytes.r == s_glyphs[0].color.bytes.b);
+
+        kill_once(0, 0x42);
+        s_glyph_count = 0;
+        s_hook[PE_HOOK_BATTLE_HUD](NULL, NULL);
+        assert(s_glyph_count == 3 && s_glyphs[0].u == 5 * 8 &&
+               s_glyphs[0].color.bytes.r > s_glyphs[0].color.bytes.g &&
+               s_glyphs[0].color.bytes.g > s_glyphs[0].color.bytes.b);
+        assert(s_kill_popups && *s_kill_popups);
+        *s_kill_popups = 0;
+        s_glyph_count = 0;
+        s_hook[PE_HOOK_BATTLE_HUD](NULL, NULL);
+        assert(s_glyph_count == 0);
+        *s_kill_popups = 1;
+        g_FieldActorListHead = NULL;
+    }
     assert(b->kills(zombie) == 5 && (b->state(zombie) & 3u) == 3u);
     assert(s_unlock_events == 2);                    /* new entry, then weaknesses */
     assert(strcmp(last_filter("Area"), "Resident Evil 2") == 0);
@@ -405,6 +472,35 @@ int main(void) {
     g_GameState.loaded_entity_bank = 12;
     s_hook[PE_HOOK_PLAYER_BANK](NULL, NULL);
     assert(g_GameState.requested_entity_bank == 13 && (g_GameState.flags & 0x200000u));
+
+    /* Instant swap: a character goes on in place. Coming off, the room reloads only for an outfit whose
+     * bundle isn't the one loaded. Off: both reload. (The reload comes as the menu closes.) */
+    {
+        const PeCostume *const tshirt = w->worn();   /* put on above */
+        const struct { const PeCostume *costume; int loaded, reload_on; } step[] = {
+            { &s_skin, 13, 0 }, { tshirt, 12, 1 }, { &s_skin, 13, 0 }, { tshirt, 13, 0 } };
+        const unsigned flags = g_GameStateFlags, words = g_GameState.flags;
+        const int area = g_SceneAreaType;
+        unsigned n;
+        g_SceneAreaType = 12;                       /* a room where she can change */
+        assert((i = find_shop(shop, "Skin")) >= 0 && shop->pick(i, msg, sizeof msg));   /* buy it */
+        for (s_instant = 1; s_instant >= 0; --s_instant)
+            for (n = 0; n < sizeof step / sizeof *step; ++n) {
+                g_GameStateFlags = g_GameState.flags = 0;
+                collection_frame();                 /* nothing left over */
+                g_GameStateFlags = g_GameState.flags = 0;
+                g_GameState.loaded_entity_bank = step[n].loaded;
+                pe_wardrobe_wear_later(step[n].costume);
+                assert(w->worn() == step[n].costume);
+                collection_frame();
+                assert(((g_GameStateFlags & 0x2000u) != 0) == (s_instant ? step[n].reload_on : 1));
+            }
+        s_instant = 0;
+        g_GameState.loaded_entity_bank = 12;
+        g_GameStateFlags = flags;
+        g_GameState.flags = words;
+        g_SceneAreaType = (u8)area;
+    }
 
     /* The profiles keep the records of packs that aren't loaded, and read back. */
     pe_profile_save();
