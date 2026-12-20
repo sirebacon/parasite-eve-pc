@@ -18,11 +18,6 @@ extern int g_BootHostActive;
  * Without a host prompt the skip button skips at once. */
 extern int (*g_BootMovieSkipConfirm)(void);
 void Boot_RequestPrologueSkip(void);
-#ifdef PE_RE_PLAY
-/* Leave the field for the title at the end of this frame, as the soft reset chord does (RE-Play,
- * when an imported room fails to load with no Parasite Eve game underneath). */
-void Boot_RequestReturnToTitle(void);
-#endif
 /* Called when a scene has loaded, after the mods' scene start hook, before
  * its first frame (the crash report's room snapshot). */
 extern void (*g_BootSceneStarted)(void);

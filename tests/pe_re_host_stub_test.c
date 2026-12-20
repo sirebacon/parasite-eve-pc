@@ -129,10 +129,6 @@ static void test_minimal_host(const char *store) {
     CHECK(!st->progress_registered && !st->title_cb);
 
     const PeRePlayControls *ctl = pe_re_play_controls();
-    ctl->start();                                    /* RE-Play is experimental: off, nothing starts */
-    pump_frames(st, 4, 0);
-    CHECK(!st->active);
-    *ctl->opted_in = 1;
     ctl->start();
     pump_frames(st, 4, 0);
     CHECK(st->active && !strcmp(st->room, "re2:room/100"));
@@ -176,7 +172,6 @@ static void test_full_stub_host(const char *store) {
 
     /* Start the synthetic RE2 room and verify VM -> session -> ReHost data flow. */
     const PeRePlayControls *ctl = pe_re_play_controls();
-    *ctl->opted_in = 1;
     ctl->start();
     pump_frames(st, 3, 0);
     CHECK(st->active && !strcmp(st->room, "re2:room/100"));

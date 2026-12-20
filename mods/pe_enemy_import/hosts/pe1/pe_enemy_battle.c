@@ -976,12 +976,22 @@ static void pe_set_combat_stats(EnemyCombatant *core, const PeEnemyPack *pack) {
     core->hpMirror = (u16)(pack->exp > 0xFFFF ? 0xFFFF : pack->exp);
 }
 
-/* RE play's Easy: the foe from a room slot starts with the share of its life the game gives it. */
+/* RE play's combat tuning (per-stage HP/EXP scaling) + Easy life share. */
 static void pe_scale_life(PeFoe *f) {
     const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
     EnemyCombatant *core = pe_core(f);
-    if (f->room_slot < 0 || !core || !api ||
-        api->struct_size < offsetof(PeRePlayApi, battle_foe_life_percent) + sizeof api->battle_foe_life_percent ||
+    if (f->room_slot < 0 || !core || !api) return;
+    if (api->struct_size >= offsetof(PeRePlayApi, battle_foe_tuning) + sizeof api->battle_foe_tuning &&
+        api->battle_foe_tuning) {
+        int hp = core->hpAlive, exp = core->hpMirror;
+        api->battle_foe_tuning((uint8_t)f->room_slot, hp, exp, &hp, &exp);
+        if (hp > 0) {
+            core->hpAlive = core->hpAliveCap = core->previousHP = hp;
+            f->last_hp = hp;
+        }
+        if (exp > 0) core->hpMirror = (u16)(exp > 0xFFFF ? 0xFFFF : exp);
+    }
+    if (api->struct_size < offsetof(PeRePlayApi, battle_foe_life_percent) + sizeof api->battle_foe_life_percent ||
         !api->battle_foe_life_percent) return;
     const int pct = api->battle_foe_life_percent((uint8_t)f->room_slot);
     if (pct == 100 || pct <= 0) return;
@@ -1945,8 +1955,10 @@ static int pe_step_leap(PeFoe *f, const PeEnemyPack *pack, int done, double dist
 }
 
 /* Forward first, then two short diagonals. Use pack radii and host
- * coordinates so this works with any source game's walking actors. */
-static int pe_walk_clear(PeFoe *f, double angle, double step) {
+ * coordinates so this works with any source game's walking actors.
+ * The spacing is at most `stop`, the distance it stops at: at that spacing
+ * six can ring Aya, so wide bodies can't box each other out of reach. */
+static int pe_walk_clear(PeFoe *f, double angle, double step, double stop) {
     FieldActor *a = f->actor;
     const double x = a->pos_x / 65536.0, z = a->pos_z / 65536.0;
     const double dx = sin(angle) * step, dz = cos(angle) * step;
@@ -1958,7 +1970,8 @@ static int pe_walk_clear(PeFoe *f, double angle, double step) {
         for (int i = 0; i < s.foes; ++i) {
             const PeFoe *other = &s.foe[i];
             if (other == f || other->dead || other->lift || !other->resource || !pe_actor_live(other)) continue;
-            const double gap = f->resource->pack.radius + other->resource->pack.radius;
+            double gap = f->resource->pack.radius + other->resource->pack.radius;
+            if (stop > 0 && gap > stop) gap = stop;
             if (!pe_crowd_clear(x, z, sx, sz, other->actor->pos_x / 65536.0,
                                 other->actor->pos_z / 65536.0, gap)) {
                 clear = 0;
@@ -2112,6 +2125,7 @@ static void pe_foe_think(PeFoe *f) {
         const PeStill *st = &f->habit->still;
         if (!f->blow_done && f->frame >= (cur->frames - 1) / 2.0) {
             f->blow_done = 1;
+            pe_play_sound(f, (unsigned)pack->attack_sound);   /* no clip to carry its cue */
             diff = pe_turn_diff(a->rot_y, want);
             if (aya && aya->state && f->per > 0 && dist * f->per <= st->land && abs(diff) <= st->cone) {
                 static PeBlow still;
@@ -2263,7 +2277,7 @@ static void pe_foe_think(PeFoe *f) {
             a->base_x = a->pos_x;
             a->base_y = a->pos_y;
             a->base_z = a->pos_z;
-            const int role = pe_walk_clear(f, ang, step) ? PE_ANIM_WALK : PE_ANIM_IDLE;
+            const int role = pe_walk_clear(f, ang, step, reach * 0.8) ? PE_ANIM_WALK : PE_ANIM_IDLE;
             pe_set_anim(f, role, pack->role[role]);
         } else {
             pe_set_anim(f, PE_ANIM_IDLE, pack->role[PE_ANIM_IDLE]);
@@ -2761,10 +2775,49 @@ static void area_hit(PeHookEnemyDamage *hit) {
                hit->spread[0].damage, hit->spread[1].damage);
 }
 
+static int pe_weapon_class_for_headshot(const PeRePlayApi *api, const ItemDataRecord *gun) {
+    if (!gun) return -1;
+    if (api && api->struct_size >= offsetof(PeRePlayApi, weapon_item) + sizeof api->weapon_item &&
+        api->weapon_item && api->weapon_item(gun) == 0x0C) return 7; /* PE_RE_WCLASS_BOWGUN */
+    switch (gun->kind) {
+    case 0: return 6; /* Club */
+    case 1: return 0; /* Handgun */
+    case 2: return 1; /* Shotgun */
+    case 3: return 2; /* SMG */
+    case 4: return 3; /* Rifle / Magnum */
+    case 5: return 4; /* Grenade */
+    case 6: return 5; /* Rocket */
+    default: return -1;
+    }
+}
+
+static void headshot_hit(PeHookEnemyDamage *hit) {
+    if (!hit->ordinary || !g_PlayerEntity || hit->source != g_PlayerEntity->state || *hit->damage <= 0) return;
+    const PeFoe *primary = pe_foe_of(hit->target);
+    const EnemyCombatant *core = primary ? pe_core(primary) : NULL;
+    if (!primary || primary->room_slot < 0 || !core || core->hpAlive <= 0) return;
+    const PeRePlayApi *api = pe_service_get(RE_PLAY_SERVICE, RE_PLAY_SERVICE_VERSION);
+    if (!api || api->struct_size < offsetof(PeRePlayApi, battle_headshot) + sizeof api->battle_headshot ||
+        !api->battle_headshot) return;
+    const ItemDataRecord *gun = pe_equipped(0);
+    const int wclass = pe_weapon_class_for_headshot(api, gun);
+    if (wclass < 0) return;
+    int hs = 0, decap = 0;
+    const int next = api->battle_headshot((uint8_t)primary->room_slot, wclass,
+                                          core->hpAlive, core->hpAliveCap, *hit->damage, &hs, &decap);
+    if (!hs) return;
+    *hit->damage = next;
+    pe_mod_log(MOD_ID, "battle: %s on foe %d (wclass=%d, dmg=%d, hp=%d/%d)",
+               decap ? "HEADSHOT DECAP" : "HEADSHOT", (int)(primary - s.foe),
+               wclass, next, core->hpAlive, core->hpAliveCap);
+    pe_toast(decap ? "Headshot! Decapitated!" : "Headshot!");
+}
+
 static int pe_on_enemy_damage(void *ctx, void *user) {
     PeHookEnemyDamage *hit = ctx;
     (void)user;
     if (!s.active || !s.foes || *hit->damage <= 0) return 0;
+    headshot_hit(hit);
     area_hit(hit);
     if (hit->target != s.foe[0].actor) return 0;
     EnemyCombatant *enemy = pe_core(&s.foe[0]);

@@ -18,13 +18,13 @@ static int init(void)
     if (pe_mod_path(store, sizeof store, "import/store") || pe_re_play_init(store)) return 1;
     const PeRePlayControls *controls = pe_re_play_controls();
     pe_menu_begin(PAGE);
-    pe_menu_top_page(PAGE, "Experimental. Walk the rooms of a game you imported, as Aya.", 63);
-    pe_menu_register_toggle_key(0, "re_play.enabled", "RE-Play (experimental)",
-                                "Experimental, off by default. On lets you start imported games here and from the "
-                                "title screen. Off, the game stays plain Parasite Eve.", controls->opted_in, NULL);
+    pe_menu_top_page(PAGE, "Walk the rooms of a game you imported, as Aya.", 63);
     pe_menu_register_dynamic_choice(0, "Game", "A game imported from your own disc (F1 > Import).", controls->pick,
                                     PE_RE_GAMES, controls->game_count, controls->game_name);
     pe_menu_register_int(0, "Scenario", "RE2: 0 Leon, 1 Claire.", controls->player, 0, 1, 1);
+    pe_menu_register_dynamic_choice(0, "Combat preset",
+                                    "Classic RE2 (vanilla life/EXP), Parasite Eve RPG (Lv 1-34 + Liberate + Headshots), or Survival Hard.",
+                                    controls->tuning_preset, 8, controls->tuning_preset_count, controls->tuning_preset_name);
     pe_menu_register_toggle(0, "Foreground", "Let the room's foreground cover Aya.", controls->masks, NULL);
     pe_menu_register_toggle(0, "RE2's knife", "Show RE2's knife in Aya's hand when a script gives it to her. Off keeps her own weapon there.",
                             controls->melee_look, NULL);
@@ -55,7 +55,7 @@ static int init(void)
     pe_menu_register_action("Testing", "Go to the next event zone", "Puts Aya where the room's events start (examined: press Cross), one after another.", controls->to_event);
     pe_menu_register_int("Testing", "Stage", "The room to jump to: its stage.", controls->jump_stage, 1, 7, 1);
     pe_menu_register_int("Testing", "Room", "The room to jump to: its number in the stage (1-05 is 5).", controls->jump_room, 0, 63, 1);
-    pe_menu_register_action("Testing", "Go to that room", "Jumps there, camera 0, keeping what's been picked up.", controls->to_room);
+    pe_menu_register_action("Testing", "Go to that room", "Jumps there, keeping what's been picked up: camera 0, or a doorway where camera 0 shows no floor.", controls->to_room);
     pe_menu_register_int("Testing", "Door", "A door of this room by its number (0 first), for Go to that door.", controls->door_pick, 0, 31, 1);
     pe_menu_register_action("Testing", "Go to that door", "Puts Aya in that doorway (or the next one the scripts set up).", controls->to_that_door);
     pe_menu_register_action(0, "Refresh the list", "Looks for games imported since the game started.", controls->refresh);

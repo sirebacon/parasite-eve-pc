@@ -247,10 +247,6 @@ typedef struct ReHost {
      * lights (D_LIGHTMATRIX, D_COLORMATRIX, ambient 0x44 or 0x88 with attr2 0x1000). The scripts' screen
      * fades come through screen_fade as in a room. Sent every frame of the scene; on 0 ends it. */
     void (*door_scene)(int on, const struct PeReDoorModelDraw *doors, int count);
-    /* Optional. Leave for the host's own title screen, the way its soft reset does, once the field
-     * can be left. The runtime asks only when a room failed to load and no host game was underneath
-     * (it was started from the title), so nothing of the host's is lost. */
-    void (*return_to_title)(void);
     /* Optional. A script's background scroll (RE2 Sce_scr_move, drawn by MAIN.C Swap_Cbuff): the room's
      * picture moved down `rows` lines (1-240) and the screen's top `rows` lines taken from the bottom rows
      * of `above`, the room's scroll picture (320 x 240 PS1 15-bit pixels, little-endian, row by row), or

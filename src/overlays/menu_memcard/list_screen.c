@@ -615,7 +615,7 @@ s32 MenuCard_RunListScreen(void) {
                     } while (groupsRemaining >= 0);
                 }
                 SetDispMask(1);
-#ifdef PE_RE_PLAY
+#ifdef PE_MODS
                 if (loaded == PE_TITLE_LOAD_RE2) Menu_OpenRe2CardLoad();
                 else
 #endif

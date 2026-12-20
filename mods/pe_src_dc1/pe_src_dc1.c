@@ -7,6 +7,9 @@
  * built by hand. */
 static const PeImpAuto k_autos[] = {
     {"dc1:player/regina", "skins", "Dino Crisis disc (Regina)"},
+    {"dc1:player/regina_camo", "skins", "Dino Crisis disc (Camo Regina)"},
+    {"dc1:player/regina_leopard", "skins", "Dino Crisis disc (Leopard Regina)"},
+    {"dc1:player/regina_red", "skins", "Dino Crisis disc (Red Regina)"},
 };
 
 static int init(void) {
@@ -18,7 +21,7 @@ static int init(void) {
         pe_mod_log("pe_src_dc1", "readers refused by the importer");
         return 1;
     }
-#if PE_IMPORT_WORLD
+#if PE_RE_PLAY
     if (pe_src_dc1_world_init()) return 1;   /* rooms, audio, movies: RE-Play only (world/) */
 #endif
     return 0;

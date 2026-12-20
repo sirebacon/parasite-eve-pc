@@ -31,6 +31,7 @@
 #include "pe_re_music.h"
 #include "pe_re_movie.h"
 #include "pe_re_save.h"
+#include "pe_re_tuning.h"
 #include "pe_re2_room_names.h"
 #include "pe_re_objects.h"
 #include "pe_re_reaction.h"
@@ -87,10 +88,6 @@ static void save_settings(void) {
 static const ReHostProgress s_progress = {"pe_re_play/progress", PE_RE_SAVE_VERSION, PE_RE_SAVE_VERSION,
                                           sizeof s_saved, s_saved, pe_re_save_upgrade};
 static int s_registered, s_enabled, s_resume;
-/* RE-Play is experimental: nothing of it runs, the title switcher included, until the player turns
- * it on in F1 (saved under a fixed key, so it stays on). s_shell_only: what's being played started
- * from the title or a save made in it, so no host game is underneath to fall back to. */
-static int s_opted_in, s_shell_only;
 static int s_playing, s_cross_held, s_square_held, s_reshown, s_start_pending;
 static int s_start_held, s_select_held;          /* Start: the status screen; Select: the pause menu */
 static const unsigned *s_opening_movies;
@@ -123,13 +120,6 @@ static const char *game_name(unsigned i) {
 }
 
 /* In the game's dialogue band; a toast if no box can be had (the font not loaded yet). */
-static int opted_in(void) {
-    if (s_opted_in) return 1;
-    snprintf(s_status, sizeof s_status, "RE-Play is off. Turn on RE-Play (experimental) in F1 first.");
-    pe_toast(s_status);
-    return 0;
-}
-
 static void say(const char *text) {
     if (!re_host()->say(text)) pe_toast(text);
 }
@@ -563,8 +553,62 @@ static void api_battle_noise(double x, double z) {
 
 static unsigned api_attack_gap(void) {
     const PeReBattle *b = battle();
-    return b->rules && !b->boss_fight ? b->rules->attack_gap : 0;
+    if (!b->rules || b->boss_fight) return 0;
+    const PeReCombatTuning *t = pe_re_tuning_active(b->rules->game);
+    return t && t->attack_gap_ticks ? t->attack_gap_ticks : b->rules->attack_gap;
 }
+
+static int foe_is_boss_kind(const char *game, int kind) {
+    if (!game || strcmp(game, "re2") || kind < 0) return 0;
+    return kind == 0x23 || kind == 0x28 || kind == 0x2A || kind == 0x2B || (kind >= 0x30 && kind <= 0x37);
+}
+
+static int foe_is_decap_kind(const char *game, int kind) {
+    if (!game || strcmp(game, "re2") || kind < 0) return 0;
+    return kind >= 0x10 && kind <= 0x1F;
+}
+
+static void api_battle_foe_tuning(uint8_t slot, int base_hp, int base_exp, int *out_hp, int *out_exp) {
+    if (!s_playing || !s_session.game) {
+        if (out_hp) *out_hp = base_hp;
+        if (out_exp) *out_exp = base_exp;
+        return;
+    }
+    const char *game = s_session.game->game;
+    const int kind = api_battle_foe_kind(slot);
+    const int boss = battle()->boss_fight || foe_is_boss_kind(game, kind);
+    const PeReCombatTuning *t = pe_re_tuning_active(game);
+    pe_re_tuning_enemy_stats(t, s_session.stage, boss, base_hp, base_exp, out_hp, out_exp);
+}
+
+static uint32_t s_hs_rng = 0x5EED1234u;
+static unsigned hs_next_100(void) {
+    uint32_t x = s_hs_rng ? s_hs_rng : 0x5EED1234u;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    s_hs_rng = x;
+    return x % 100u;
+}
+
+static int api_battle_headshot(uint8_t slot, int weapon_class, int cur_hp, int max_hp,
+                               int base_damage, int *out_headshot, int *out_decap) {
+    if (!s_playing || !s_session.game || base_damage <= 0) {
+        if (out_headshot) *out_headshot = 0;
+        if (out_decap) *out_decap = 0;
+        return base_damage;
+    }
+    const char *game = s_session.game->game;
+    const int kind = api_battle_foe_kind(slot);
+    const int boss = battle()->boss_fight || foe_is_boss_kind(game, kind);
+    const int decap_ok = foe_is_decap_kind(game, kind);
+    const PeReCombatTuning *t = pe_re_tuning_active(game);
+    return pe_re_tuning_eval_headshot(t, weapon_class, boss, decap_ok, cur_hp, max_hp,
+                                      hs_next_100(), hs_next_100(), base_damage, out_headshot, out_decap);
+}
+
+static unsigned tuning_preset_count(void) { return (unsigned)pe_re_tuning_preset_count(); }
+static const char *tuning_preset_name(unsigned i) { return pe_re_tuning_preset_name((int)i); }
 
 static uint32_t api_field_ready(void) {
     return s_playing && s_room_reported && !s_battle_paused ? battle()->field_ready : 0;
@@ -578,7 +622,8 @@ static const PeRePlayApi s_api = {
     api_battle_begin, api_battle_step, api_battle_foe_moved, api_battle_foe_died, api_battle_end,
     api_battle_target_order, api_battle_encounter_allowed_for, api_battle_settings, api_battle_point,
     api_battle_mark, api_enemy_walk_speed, api_games_started, api_playing_game, api_weapon_role, api_battle_foe_kind,
-    api_battle_bolt, api_battle_foe_life_percent, api_battle_effect, api_weapon_item, api_battle_player_state, api_battle_reject, api_battle_noise, api_field_ready, api_attack_gap, api_battle_handoff
+    api_battle_bolt, api_battle_foe_life_percent, api_battle_effect, api_weapon_item, api_battle_player_state, api_battle_reject, api_battle_noise, api_field_ready, api_attack_gap, api_battle_handoff,
+    api_battle_foe_tuning, api_battle_headshot
 };
 
 /* The asset that holds a scene actor's direct clip. A person's routine and bank clips (SPL_SCE.C) come
@@ -1325,27 +1370,26 @@ static void apply_collision(int all) {
     s_session.run.sca_changed = 0;
 }
 
+static void room_shown(void);
+
 static void show_room(int place) {
     char room[PE_IMP_ID_MAX], why[200] = "";
     pe_re_room_id(s_session.game->game, s_session.stage, s_session.room, room, sizeof room);
     if (re_host()->show_room(room, s_session.logic, pe_re_session_picture_camera(&s_session), s_session.floor, place,
                              s_session.x, s_session.z, s_session.facing, why, sizeof why)) {
-        const ReHost *host = re_host();
-        const int to_title = s_shell_only && RE_HOST_HAS(host, return_to_title);
-        if (to_title) snprintf(s_status, sizeof s_status, "Couldn't load the room (%s). Back to the title.", why);
-        else snprintf(s_status, sizeof s_status, "Couldn't load the room (%s). Back to %s.", why, host_game_name());
-        pe_toast(s_status);
-        pe_mod_log(MOD_ID, "%s", s_status);
+        snprintf(s_status, sizeof s_status, "Stopped: %s.", why);
         pe_re_door_cancel();
         re_host()->hide_room();
         if (RE_HOST_HAS(re_host(), weapon_unload)) re_host()->weapon_unload(0);
         pe_re_session_end(&s_session);
         s_playing = 0, s_reaction_live = 0;
         pe_re_music_stop();
-        if (to_title) host->return_to_title();
-        s_shell_only = 0;
         return;
     }
+    room_shown();
+}
+
+static void room_shown(void) {
     re_host()->player_pose(&s_session.x, &s_session.z, &s_session.facing);
     apply_collision(1);
     sync_scene_controls();
@@ -1538,11 +1582,13 @@ static void stop(void) {
 }
 
 static int s_checkpoint_key = -1;              /* the room last written, so a room is written once a visit */
-static void write_checkpoint(void) {
+/* at_entry: made on the way into a room, with the progress she came in with (a typewriter's: as it is) */
+static void write_checkpoint(int at_entry) {
     char path[1200];
     static uint8_t bytes[PE_RE_SAVE_SIZE];
     if (!s_playing || !s_session.game) return;
-    pe_re_save_encode(&s_session, 1, bytes);
+    if (at_entry) pe_re_save_encode_entry(&s_session, 1, bytes);
+    else pe_re_save_encode(&s_session, 1, bytes);
     checkpoint_path(path, sizeof path);
     FILE *f = fopen(path, "wb");
     if (!f) { pe_mod_log("pe_re_play", "checkpoint: can't write %s", path); return; }
@@ -1577,7 +1623,7 @@ static void start_room(void) {
     re_host()->set_masks(s_masks);
     re_host()->set_player_size(s_size);
     show_room(0);
-    write_checkpoint();
+    write_checkpoint(1);
 }
 
 static void advance_start(void) {
@@ -1619,8 +1665,7 @@ static void start_game(const PeReGame *game, unsigned player, int scenario_b, co
         if (!s_title_ui_synced) sync_title_ui_info();
         pe_re_title_remember_game_id(&s_title_ui, s_session.game->game);
     }
-    s_shell_only = host->start_from_title && host->start_from_title();
-    if (s_shell_only) {
+    if (host->start_from_title && host->start_from_title()) {
         snprintf(s_status, sizeof s_status, "Starting %s...", s_session.game->title);
     } else if (!host->start_ready || host->start_ready()) {
         advance_start();
@@ -1634,7 +1679,7 @@ static void start_game(const PeReGame *game, unsigned player, int scenario_b, co
 
 static void start(void)
 {
-    if (s_battle_paused || !opted_in()) return;
+    if (s_battle_paused) return;
     list_games();
     if (s_game_pick >= s_offers) { snprintf(s_status, sizeof s_status, "Import a game first (F1 > Import)."); return; }
     const PeReGame *game = s_offer[s_game_pick];
@@ -1649,7 +1694,7 @@ static void start(void)
 static void resume(void) {
     PeReSaved saved;
     char why[200] = "";
-    if (s_battle_paused || !opted_in()) return;
+    if (s_battle_paused) return;
     s_resume = 0;
     if (pe_re_save_decode(s_saved, &saved) || !saved.game) {
         snprintf(s_status, sizeof s_status, "Nothing to continue in this save.");
@@ -1662,7 +1707,6 @@ static void resume(void) {
     stop();
     if (pe_re_session_resume(&s_session, s_store, &saved, why, sizeof why)) {
         snprintf(s_status, sizeof s_status, "Couldn't continue: %s.", why);
-        pe_toast(s_status);
         return;
     }
     s_playing = 1, s_cross_held = 1;
@@ -1674,7 +1718,7 @@ static void resume(void) {
     re_host()->set_masks(s_masks);
     re_host()->set_player_size(s_size);
     show_room(1);
-    write_checkpoint();
+    write_checkpoint(1);
 }
 
 enum { TITLE_NEW_0, TITLE_NEW_1, TITLE_NEW_2, TITLE_NEW_3, TITLE_CONTINUE, TITLE_LAST_ROOM, TITLE_LOAD_CARD, TITLE_BACK };
@@ -1683,7 +1727,6 @@ static void open_title(void)
 {
     const ReHost *host = re_host();
     if (s_battle_paused || pe_re_door_busy() || host->dialogue_busy() || s_typing != TYPE_NONE) return;
-    if (!opted_in()) return;
     if (!pe_re_imported(s_store, pe_re_game_named("re2"))) {
         pe_toast("Import Resident Evil 2 first.");
         return;
@@ -1778,9 +1821,8 @@ static void sync_title_ui_info(void) {
         pe_re_title_set_host_game(&s_title_ui, RE_HOST_HAS(re_host(), game) ? re_host()->game : NULL);
         pe_re_title_set_store(&s_title_ui, s_store);
         pe_re_title_clear_games(&s_title_ui);
-        /* Register only imported playable games (RE1/RE3 appear automatically once playable), and
-         * none while RE-Play is off: the title is then plain Parasite Eve. */
-        for (int i = 0; s_opted_in && i < PE_RE_GAMES; ++i) {
+        /* Register only imported playable games (RE1/RE3 appear automatically once playable). */
+        for (int i = 0; i < PE_RE_GAMES; ++i) {
             const PeReGame *g = pe_re_game(i);
             if (!g || !g->playable) continue;
             if (pe_re_imported(s_store, g)) {
@@ -1816,7 +1858,6 @@ static void on_title_ui_event(ReHostTitleEvent *ev, void *user) {
     if (act == RE_TITLE_ACT_NONE) return;
 
     const ReHost *host = re_host();
-    if (!s_opted_in) return;
     if (act == RE_TITLE_ACT_NEW_GAME) {
         const PeReGame *game = pe_re_game_named(game_id ? game_id : "re2");
         if (game && game->playable) {
@@ -1831,7 +1872,6 @@ static void on_title_ui_event(ReHostTitleEvent *ev, void *user) {
     } else if (act == RE_TITLE_ACT_CONTINUE) {
         if (host->start_from_title && host->start_from_title()) {
             s_title = TITLE_STARTING, s_title_choice = TITLE_CONTINUE, s_title_wait = 0;
-            s_shell_only = 1;
         }
     } else if (act == RE_TITLE_ACT_LOAD_CARD && RE_HOST_HAS(host, open_load_screen)) {
         host->open_load_screen();
@@ -1865,14 +1905,6 @@ static int on_save_read(void *ctx, void *user) {
         s_opening_movies = NULL;
     }
     s_resume = !pe_re_save_decode(s_saved, &saved) && saved.game && saved.playing;
-    if (s_resume && !s_opted_in) {     /* kept in the save, untouched, until RE-Play is turned on */
-        s_resume = 0;
-        snprintf(s_status, sizeof s_status, "This save was in %s. Turn on RE-Play (experimental) in F1, then Continue.",
-                 saved.game->title);
-        pe_toast(s_status);
-        return 0;
-    }
-    s_shell_only = s_resume;
     if (s_resume && saved.game) {
         if (!s_title_ui_synced) sync_title_ui_info();
         pe_re_title_remember_game_id(&s_title_ui, saved.game->game);
@@ -1987,7 +2019,7 @@ static int on_frame(void *ctx, void *user) {
             snprintf(s_status, sizeof s_status, "Not saved.");
         } else {
             if (s_enabled) pe_re_save_encode(&s_session, 1, s_saved);
-            write_checkpoint();
+            write_checkpoint(0);
             unsigned ribbons = 0;
             for (int i = 0; i < s_session.progress.held; ++i)
                 if (s_session.progress.pocket[i].item == PE_RE2_INK_RIBBON)
@@ -2029,7 +2061,7 @@ static int on_frame(void *ctx, void *user) {
         const PeReDoorStep door_step = pe_re_door_step();
         if (door_step == PE_RE_DOOR_SWAP) {
             show_room(1);
-            if (s_playing && (s_session.stage << 8 | s_session.room) != s_checkpoint_key) write_checkpoint();
+            if (s_playing && (s_session.stage << 8 | s_session.room) != s_checkpoint_key) write_checkpoint(1);
             if (s_playing && s_session.said[0]) say(s_session.said);
         }
         if (s_playing && door_step == PE_RE_DOOR_IDLE) report_enemies();
@@ -2095,7 +2127,7 @@ static int on_frame(void *ctx, void *user) {
     if (s_playing && script_change == PE_RE_CAMERA) show_cut();
     if (!s_playing || movie_frame()) return 0;
     /* a room entered some other way (a test jump): its checkpoint once she's placed */
-    if (re_host()->room_active() && (s_session.stage << 8 | s_session.room) != s_checkpoint_key) write_checkpoint();
+    if (re_host()->room_active() && (s_session.stage << 8 | s_session.room) != s_checkpoint_key) write_checkpoint(1);
     update_crash_note(0);
     if (s_report_pending && !re_host()->dialogue_busy() && !--s_report_pending) bug_report();
     sync_scene_controls();
@@ -2383,7 +2415,33 @@ static void to_room(void) {
     pe_re_door_cancel();
     s_room_reported = 0;
     re_host()->set_placements(NULL, 0);
-    show_room(0);
+    /* Camera 0 first, Aya where its view meets the floor. Some rooms' camera 0 shows no floor she can
+     * stand on (5-06's looks down from high above): then she stands in a doorway the scripts have set
+     * up, in the camera that covers it, as a door would bring her in. */
+    char room[PE_IMP_ID_MAX], why2[200] = "";
+    pe_re_room_id(s_session.game->game, s_session.stage, s_session.room, room, sizeof room);
+    if (!re_host()->show_room(room, s_session.logic, pe_re_session_picture_camera(&s_session), s_session.floor, 0,
+                              s_session.x, s_session.z, s_session.facing, why2, sizeof why2)) {
+        room_shown();
+        return;
+    }
+    uint32_t doors = 0;
+    pe_imp_logic_section(s_session.logic, PE_IMP_LOGIC_DOOR, &doors, NULL);
+    for (uint32_t i = 0; i < doors; i++) {
+        PeImpDoor d;
+        if (pe_imp_logic_door(s_session.logic, i, &d) || !pe_re_scd_live(&s_session.run, d.at) ||
+            pe_re_zone_kind(&s_session.run, d.zone.id, d.zone.sce, NULL) != d.zone.sce) continue;
+        double x = 0, z = 0;
+        for (int c = 0; c < 4; c++) x += d.zone.x[c] / 4.0, z += d.zone.z[c] / 4.0;
+        if (!(d.zone.floor & 0x80)) s_session.floor = d.zone.floor;
+        s_session.x = x, s_session.z = z;
+        s_session.camera = pe_re_camera_at_run(s_session.logic, &s_session.run, s_session.camera, s_session.floor, x, z);
+        pe_mod_log(MOD_ID, "go to room %x-%02X: %s; at door %u, camera %d", (unsigned)s_session.stage + 1,
+                   (unsigned)s_session.room, why2, (unsigned)i, s_session.camera);
+        show_room(1);
+        return;
+    }
+    show_room(0);   /* no doorway either: says why it stopped */
 }
 
 static void refresh(void) { s_listed = 0; list_games(); }
@@ -2536,7 +2594,7 @@ void pe_re_play_shutdown(void) {
 
 const PeRePlayControls *pe_re_play_controls(void)
 {
-    static const PeRePlayControls controls = {
+    static PeRePlayControls controls = {
         .pick = &s_game_pick,
         .game_count = game_count,
         .game_name = game_name,
@@ -2576,9 +2634,12 @@ const PeRePlayControls *pe_re_play_controls(void)
         .enemy_debug_slot = &s_enemy_debug_slot,
         .text_enemy_movement = text_enemy_movement,
         .bug_report = request_bug_report,
-        .opted_in = &s_opted_in,
         .melee_look = &s_melee_look,
         .door_skip = &s_door_skip,
+        .tuning_preset = NULL, /* populated dynamically via pe_re_tuning_preset_ptr() */
+        .tuning_preset_count = tuning_preset_count,
+        .tuning_preset_name = tuning_preset_name,
     };
+    controls.tuning_preset = pe_re_tuning_preset_ptr();
     return &controls;
 }

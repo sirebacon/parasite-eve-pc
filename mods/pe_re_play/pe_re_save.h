@@ -15,13 +15,16 @@
  *  1296  256 x s16                                     the scripts' work variables          v2
  *  1808  u16 equipped source item, 24 x (u16 item, u16 loaded, u16 ammo item)                v3
  *  1954  u16 saves made (RE2 Save_cnt), u8 the typewriter's area (Save_area), u8 bit 0 scenario B v4
+ *  1958  u8 bgm_count (0..29), 29 x (u8 room_index, u16 cue)  Sce_bgmtbl_set overrides           v5
  * Pickups taken aren't listed: taking one sets its FG_ITEM flag, which keeps it from being placed. */
 #include <stdint.h>
 
 #include "pe_re_session.h"
 
-#define PE_RE_SAVE_VERSION 4
-#define PE_RE_SAVE_SIZE 1958
+#define PE_RE_SAVE_VERSION 5
+#define PE_RE_SAVE_BGM_MAX 29
+#define PE_RE_SAVE_SIZE 2046
+#define PE_RE_SAVE_SIZE_V4 1958
 #define PE_RE_SAVE_SIZE_V3 1954
 #define PE_RE_SAVE_SIZE_V1 1040
 #define PE_RE_SAVE_SIZE_V2 1808
@@ -33,10 +36,15 @@ typedef struct {
     int camera, facing, floor;
     double x, z;
     PeReProgress progress;
+    uint16_t bgm_override[PE_RE2_BGM_ROOMS];
+    uint8_t bgm_overridden[PE_RE2_BGM_ROOMS];
 } PeReSaved;
 
 /* `s` (its game NULL: nothing) into `out`; `playing`: the session is on. */
 void pe_re_save_encode(const PeReSession *s, int playing, uint8_t out[PE_RE_SAVE_SIZE]);
+/* The same, with the progress she came into the room with (PeReSession.entry), for a checkpoint made on
+ * the way in: resumed, the room's scripts run as they did then, its first-visit events too. */
+void pe_re_save_encode_entry(const PeReSession *s, int playing, uint8_t out[PE_RE_SAVE_SIZE]);
 /* 0, or -1 if the bytes don't make sense (an unknown game, a pocket count past its end). */
 int pe_re_save_decode(const uint8_t in[PE_RE_SAVE_SIZE], PeReSaved *out);
 /* Raw checkpoint files carry no version header. Accept only complete known layouts. */

@@ -7,7 +7,6 @@
 #include "pe_extension_section.h"
 #include "pe_mod_host.h"
 #include "pe1/aya.h"
-#include "pe1/boot.h"
 #include "pe1/battle_ailment.h"
 #include "pe1/field_movement.h"
 #include "pe1/akao/spu_voice.h"
@@ -457,7 +456,6 @@ const ReHost *re_host(void) {
         .title_movie_tick = pe_re_stage_title_movie_tick,
         .title_movie_stop = pe_re_stage_title_movie_stop,
         .title_picture = pe_re_stage_title_picture,
-        .return_to_title = Boot_RequestReturnToTitle,
         .set_host_blackout = pe_re_stage_set_blackout,
         .game = &k_pe1_game,
         .equip_weapon = pe_re_weapon_equip,

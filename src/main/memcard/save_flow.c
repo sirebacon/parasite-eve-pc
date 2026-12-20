@@ -4,7 +4,7 @@
 #include "common.h"
 #include <SDL3/SDL.h>
 #include "pe_hooks.h"
-#ifdef PE_RE_PLAY
+#ifdef PE_MODS
 #include "../../../mods/host/pe_extension_store.h"
 #include "../../../mods/pe_re_play/pe_re2_room_names.h"
 #endif
@@ -775,8 +775,8 @@ static inline void MemCard_FormatSlotFileName(MemCardPortState *state,
         }                                                                    \
     }
 
-#ifdef PE_RE_PLAY
-/* RE-Play's RE2 saves: preview data, separate from the original memory-card slot ABI. */
+#ifdef PE_MODS
+/* Preview data is separate from the original memory-card slot ABI. */
 static char s_imported_location[2][15][32];
 static signed char s_imported_player[2][15];
 static Re2SaveInfo s_imported_info[2][15];
@@ -870,7 +870,7 @@ static inline void MemCard_NoteSaveFile(MemCardPortState *state,
         slot = &state->slots[entry->name[19] - 'A'];
         slot->state = MEMCARD_SLOT_OCCUPIED;
         slot->metadataReady = 0;
-#ifdef PE_RE_PLAY
+#ifdef PE_MODS
         s_imported_location[state - g_MemCardPortStates][entry->name[19] - 'A'][0] = 0;
 #endif
         slot->titleStyleFlag = entry->name[18] != '0';
@@ -1229,7 +1229,7 @@ void MemCard_UpdateSaveState(int port) {
         state->fileDescriptor = -1;
         MemCard_ApplySavePreview(&state->slots[state->selectedSlot],
                                  &g_MemCardPreviewBuffers[port].preview);
-#ifdef PE_RE_PLAY
+#ifdef PE_MODS
         if (state->slots[state->selectedSlot].state == MEMCARD_SLOT_OCCUPIED)
             MemCard_ReadImportedLocation(port, state->selectedSlot);
 #endif
@@ -1395,15 +1395,11 @@ void Save_LoadCardFileIntoRuntime(void) {
 #ifdef PE_MODS
         char mapped_load_path[4096];
         Psyz_AdjustPath(mapped_load_path,g_MemCardFilePath,sizeof mapped_load_path);
-#ifdef PE_RE_PLAY
         unsigned char progress[2048];
         unsigned progress_version;
         if ((Menu_IsRe2CardLoad() &&
              !MemCard_ReadRe2Progress(mapped_load_path, g_MemCardFileBuffer, progress, &progress_version)) ||
             pe_mod_load_admit(mapped_load_path, g_MemCardFileBuffer) < 0) {
-#else
-        if (pe_mod_load_admit(mapped_load_path, g_MemCardFileBuffer) < 0) {
-#endif
             Menu_DestroyMemCardProgressWidget();Menu_CreateTwoLineDialog(0x55,0x56);return;
         }
 #endif
