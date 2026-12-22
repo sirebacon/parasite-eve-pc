@@ -24,6 +24,27 @@ typedef enum {
     PE_RE_ENEMY_VARIANT, PE_RE_ENEMY_PRONE, PE_RE_ENEMY_CORPSE, PE_RE_ENEMY_FEEDING
 } PeReEnemyState;
 
+/* How one of the game's enemies walks to the player in the field (the pack's pursuer, filled for a kind
+ * that does). Distances are the game's units, turns 4096 to the circle. */
+typedef struct PeRePursuer {
+    int mobile;                       /* this placement walks at all (else it stays dormant) */
+    unsigned held;                    /* behaviour bits that keep it where it stands */
+    int zombie_mode;                  /* PeReZombieMode, for the pack's walk_speed */
+    /* noticing: either one that stands until it sees her (idle_notice: ahead within notice_ahead, or after
+     * idle_ticks with her within notice_idle; only while `idle`), or one that notices her within awareness
+     * (more once it has), only ahead beyond arc_only (0: anywhere) */
+    int idle_notice, idle;
+    double notice_ahead, notice_idle;
+    unsigned idle_ticks;
+    double awareness, arc_only;
+    double radius;                    /* its body */
+    double stop_distance;             /* it stops this near her, on a straight way */
+    int gradual;                      /* it turns a step a tick toward its way (else at once) */
+    int turn_near, turn_far;          /* its step within 3000 of her, and beyond */
+    int reaches;                      /* walking into a wall it may reach through it (pe_re_reach.h) */
+    int unstick;                      /* it may stand up inside a wall: freed to the nearest open spot */
+} PeRePursuer;
+
 /* The way round the furniture a pursuing enemy is walking (pe_re_session_chase). Room units. */
 #define PE_RE_ROUTE_MAX 6
 typedef struct {
@@ -77,8 +98,8 @@ int pe_re_door_at(const PeImpRoomLogic *l, const PeReScdRun *run, double x, doub
 int pe_re_free_spot(const PeRe2RoomCollision *c, int floor, double *x, double *z, int radius, int reach);
 
 /* ---- the session ---- */
-enum { PE_RE2_BGM_ROOMS = 142 };
-int pe_re2_bgm_room_index(unsigned stage, unsigned room);
+/* the most rooms a game's music table has (RE2's: 142): a room's own music, by the pack's music_room */
+enum { PE_RE_BGM_ROOMS_MAX = 142 };
 
 /* Move_cnt is a byte: no enemy move is read past its 256th frame. */
 enum { PE_RE_TRAVEL_FRAMES = 256 };
@@ -109,8 +130,8 @@ typedef struct {
     /* progress as she came into this room, before its scripts ran (they set its visited bit, and
      * first-visit events test it): a checkpoint made on the way in keeps this (pe_re_save_encode_entry) */
     PeReProgress entry;
-    uint16_t bgm_override[PE_RE2_BGM_ROOMS];
-    uint8_t bgm_overridden[PE_RE2_BGM_ROOMS];
+    uint16_t bgm_override[PE_RE_BGM_ROOMS_MAX];
+    uint8_t bgm_overridden[PE_RE_BGM_ROOMS_MAX];
     uint16_t entry_bgm;
     int entry_bgm_overridden;
     unsigned room_loads;
@@ -231,10 +252,10 @@ int pe_re_session_enter(PeReSession *s, const char *store, uint32_t stage, uint3
 /* A door elsewhere in the game that leads into this room, one landing in camera 0 when there is one: where,
  * on which floor and in which camera a player comes in. 0, or -1 (no door leads there). For test jumps. */
 int pe_re_session_entrance(const PeReSession *s, const char *store, uint32_t stage, uint32_t room, PeImpDoor *out);
+/* The room's place in its game's music table (the pack's music_room), or -1: it has none. */
+int pe_re_session_music_room(const PeReSession *s, unsigned stage, unsigned room);
 /* 1 if (stage, room) is marked visited in Map_flg (PE_RE_FG_MAP), 0 otherwise. */
 int pe_re_session_room_visited(const PeReSession *s, uint32_t stage, uint32_t room);
-/* Human-readable area name for an RE2 stage (0..6). */
-const char *pe_re2_stage_name(unsigned stage);
 /* Count of visited rooms in `stage` (0..31). */
 int pe_re_session_stage_visited_count(const PeReSession *s, uint32_t stage);
 /* Writes sorted visited room numbers (0..31) for `stage` into `rooms` (up to `max`). Returns count. */
@@ -344,7 +365,6 @@ PeReChange pe_re_session_tick(PeReSession *s);
 int pe_re_session_answer(PeReSession *s, int answer);
 /* The player puts a foot down at room point (x, z): the step's sound is queued with the scripts' (pe_re_scd.h
  * pe_re_scd_walk_sound). 1 when one was, 0 when this floor has none. */
-#define PE_RE2_PLAYER_TOFU 13
 int pe_re_session_walk_sound(PeReSession *s, double x, double z, int running);
 /* The room's effect pool while a battle holds the room (pe_re_scd_effect_start, pe_re_scd_effects_step);
  * the start gives 0, or -1 */
