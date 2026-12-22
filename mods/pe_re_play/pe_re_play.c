@@ -1030,11 +1030,16 @@ static void hide_field_prompt(void) {
     if (RE_HOST_HAS(h, prompt_show)) h->prompt_show(NULL);
 }
 
+static int s_items_left;     /* the menu's "Items left": say when a room still has some */
+static int s_map_pictures;                        /* the maps are imported: looked up as a menu opens */
+
 static PeReMenuHostInfo make_menu_host_info(PeReMenuRound rounds[8]) {
     const ReHost *h = re_host();
     return (PeReMenuHostInfo){
         rounds, menu_rounds(rounds, 8), host_game_name(),
-        (uint8_t)(RE_HOST_HAS(h, open_native_menu) != 0)
+        (uint8_t)(RE_HOST_HAS(h, open_native_menu) != 0),
+        (uint8_t)(RE_HOST_HAS(h, ui_present) && s_map_pictures),
+        (uint8_t)(s_items_left != 0)
     };
 }
 
@@ -1081,6 +1086,7 @@ static void open_pocket(void) {
 static void open_status(int at) {
     (void)at;
     pe_re_inv_touch(&s_inv);
+    s_map_pictures = pe_re_map_art_there(s_session.store);
     pe_re_menu_open_status(&s_menu, 0);
     present_menu();
 }
@@ -1088,6 +1094,7 @@ static void open_status(int at) {
 static void open_map(uint32_t stage, int from_status) {
     (void)from_status;
     pe_re_inv_touch(&s_inv);
+    s_map_pictures = pe_re_map_art_there(s_session.store);
     pe_re_menu_open_map(&s_menu, stage);
     present_menu();
 }
@@ -1198,6 +1205,10 @@ static void picked(void) {
         }
         if (input == PE_RE_UI_IN_PANE) {
             pe_re_menu_pane_in_frame(&s_menu, &s_ui_frame, pane);
+            present_menu();
+            return;
+        }
+        if (input == PE_RE_UI_IN_CONFIRM && pe_re_menu_confirm_in_frame(&s_menu, &s_ui_frame)) {
             present_menu();
             return;
         }
@@ -2282,7 +2293,8 @@ static int on_frame(void *ctx, void *user) {
                                 !host->native_menu_active();
         if (show_prompt) {
             PeReFieldPrompt prompt;
-            if (pe_re_session_peek_prompt(&s_session, x, z, &prompt)) host->prompt_show(&prompt);
+            if (pe_re_session_peek_prompt(&s_session, x, z, &prompt) ||
+                (s_items_left && pe_re_session_items_prompt(&s_session, &prompt))) host->prompt_show(&prompt);
             else host->prompt_show(NULL);
         } else {
             host->prompt_show(NULL);
@@ -2759,6 +2771,7 @@ const PeRePlayControls *pe_re_play_controls(void)
         .melee_look = &s_melee_look,
         .door_skip = &s_door_skip,
         .tank = &s_tank,
+        .items_left = &s_items_left,
         .tuning_preset = NULL, /* populated dynamically via pe_re_tuning_preset_ptr() */
         .tuning_preset_count = tuning_preset_count,
         .tuning_preset_name = tuning_preset_name,

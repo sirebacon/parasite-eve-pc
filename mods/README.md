@@ -1092,9 +1092,16 @@ the letters of "S.T.A.R.S."; its entries starting 04 are cues, kept as empty str
 file is scanned (RE1 `DATA/ITEM_ALL.PIX`, RE2 `COMMON/DATA/ITEMALL.PIX`, RE3 `CD_DATA/ETC/ITEMI.PIX`).
 `NAME` holds each item number with its name (from biohazard-utils' lists, MIT; RE1 75, RE2 124, RE3
 127) and its icon where known. `ICN8` keeps the 40 x 30 icons as stored, 8 bits per pixel (RE1 76,
-RE2 106, RE3 228). Not yet known: the icons' palette (not stored plainly on the discs), and which
-icon each RE2 and RE3 item uses (RE1's icon k is item k + 1; item 0 is "nothing"). The key pocket
-names RE keys from this table.
+RE2 106, RE3 228). RE1's icon k is item k + 1 (item 0 is "nothing"); RE2's icon k is item k. Not yet
+known: RE1's and RE3's icon palettes, and which icon each RE3 item uses. The key pocket names RE keys
+from this table.
+
+**Item icons.** RE2's 106 icons in colour are a Pictures record, `re2:items/icons`: `ITEMALL.PIX` with
+the second palette of `COMMON/DATA/ST0.TIM` (what the game's status screen draws them with). A two-slot
+item's right half is icon item + 0x56 (`Status_init_m`, STATUS.C). RE-Play's menus draw them
+(`pe_re_play/pe_re_pics.c` decodes and keeps them while a menu is open; `hosts/pe1/pe_re_ui_draw.c`);
+without the record a row shows its category tag. `mod-re-ui-draw` draws the menus with no window
+(`PE_TEST_RE_UI_OUT=<folder>` keeps the pictures).
 
 **Item pictures in colour.** Pictures records, picture i for item i: RE2 `COMMON/DATA/ITPS.ITP` (100)
 and RE3 `CD_DATA/ETC/ITEMG.PIX` (134) hold the inventory's 112 x 72 item pictures, a TIM every 12 KB /
@@ -1139,11 +1146,13 @@ entries 13 and 15, one u32 offset per id in use), `effects/<stage><room>-<player
 `effects/core`.
 
 **Maps.** Also Pictures, as `maps/all`. RE2's `COMMON/DATA/MAPS.PIX` is 20 map pages of 256 x 256 at
-4 bits a pixel with no palette of their own: their colours are in `COMMON/DATA/TEX.TIM`'s palette (19
-rows of 32 = 38 palettes of 16, the map screen's room colours: blue, red, green and highlighted
-versions). Each page is wrapped as a 4-bit TIM with palette 16 (rooms blue on black, found by eye),
-and all 38 are kept as `PALS` so a runtime can recolour rooms by state. Without `TEX.TIM` the pages
-get a placeholder of 16 greys and the record is marked `GREY`. RE3's `CD_DATA/ETC/MAP_U.MAP` holds a section table,
+4 bits a pixel with no palette of their own: their colours are the 21 palettes of 16 in the second TIM
+of `COMMON/DATA/ST0.TIM`, which the game loads at CLUT rows 0x1EA to 0x1FE. Each page is wrapped as a
+4-bit TIM with 0x1F5's (rooms blue), and all 21 are kept as `PALS`: the map screen picks a room's by
+its state (`St_disp_map`, ST_SUB00.C). The player's arrow from the same TIM is `maps/marks`. Without
+`ST0.TIM` the pages get a placeholder of 16 greys, the record is marked `GREY` and there are no marks.
+A page is a sheet of cut-out rooms; where each goes is in the game's program (`MAPR` in `tables/exe`:
+`Map_stage*` and `Map_info`, ST_SUB04.C), and `pe_re_play/pe_re_map.c` puts them together. RE3's `CD_DATA/ETC/MAP_U.MAP` holds a section table,
 the room and label tables and 18 TIMs (9 maps and their legends, in their own colours): the TIMs,
 and the whole file as `FILE` for the tables. RE1's are `ITEM_M2/MAP00.TIM` to `MAP0E.TIM`, one 8-bit
 TIM each in its own colours, one record each as `maps/<name>` (`maps/map01` and so on; 15): MAP01 to
