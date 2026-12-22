@@ -612,6 +612,12 @@ static void box_add(PeReProgress *p, uint16_t item, uint16_t count) {
     if (p->boxed < PE_RE_BOX_MAX) p->box[p->boxed++] = (PeReHeld){item, count};
 }
 
+/* Easy's hint file, there from the start of scenario A (STATUS.C: File_tag_bk[0]). */
+static void give_hints(PeReSession *s) {
+    if (!pe_re_flag(&s->progress.flags, PE_RE_FG_STATUS, 1))
+        pe_re_give(&s->progress, s->player ? PE_RE2_HINTS_CLAIRE : PE_RE2_HINTS_LEON, 1);
+}
+
 void pe_re_session_new_game_mode(PeReSession *s, unsigned mode) {
     if (!s || !s->game || !mode) return;
     PeReProgress *p = &s->progress;
@@ -619,10 +625,12 @@ void pe_re_session_new_game_mode(PeReSession *s, unsigned mode) {
     pe_re_flag_set(&p->flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE, 1);
     pe_re_flag_set(&p->flags, PE_RE_FG_STATUS, PE_RE_STAT_EASY_MODE, 1);
     if (mode & PE_RE_MODE_ARRANGE) pe_re_flag_set(&p->flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ARRANGE, 1);
-    if (strcmp(s->game->game, "re2")) return;              /* the kits below are RE2's item numbers */
+    if (strcmp(s->game->game, "re2")) return;
+    /* the kits below are RE2's item numbers */
     if (!(mode & PE_RE_MODE_ARRANGE)) {
         pe_re_give(p, 0x14, 120);                          /* Item_work[3]: handgun bullets */
         for (int i = 0; i < 3; i++) box_add(p, 0x23, 1);   /* Item_boxwork[1-3]: first aid sprays */
+        give_hints(s);
         return;
     }
     /* Arrange (STATUS.C): Item_work[0-1] the SMG with 0xFF rounds, endless, in hand; the easy
@@ -636,6 +644,7 @@ void pe_re_session_new_game_mode(PeReSession *s, unsigned mode) {
     if (s->player) box_add(p, 0x03, 13);                   /* Claire's handgun */
     else box_add(p, 0x02, 18);                             /* Leon's */
     box_add(p, 0x14, 120);
+    give_hints(s);
 }
 
 int pe_re_session_life_percent(const PeReSession *s, unsigned kind) {
@@ -828,10 +837,33 @@ static void start_event(PeReSession *s, const uint8_t data[6], int again) {
 }
 
 static PeReChange take_pickup(PeReSession *s, const PeImpPickup *pk) {
+    s->offered = 0;
+    if (s->asking && !pe_re_pickup_gone(s->logic, &s->run, &s->progress, pk)) {
+        char name[48];
+        pe_re_item_name(s->items, pk->item, name, sizeof name);
+        if (pk->count > 1 && pk->count < 255) snprintf(s->said, sizeof s->said, "Take the %s (%u)?", name, (unsigned)pk->count);
+        else snprintf(s->said, sizeof s->said, "Take the %s?", name);
+        s->offer = *pk, s->offered = 1, s->offer_room_loads = s->room_loads;
+        return PE_RE_OFFER;
+    }
     if (!pe_re_take_equipment_or_item(&s->progress, s->logic, pk, s->items, s->said, sizeof s->said,
                                       s->game->game, s->pickup_weapon, s->pickup_ammo))
         pe_re_scd_take_item(&s->run, pk->zone.id, pk->model);
     return PE_RE_SAID;
+}
+
+PeReChange pe_re_session_take_offered(PeReSession *s) {
+    const PeImpPickup want = s->offer;
+    PeReZoneHit hit;
+    PeImpPickup pk;
+    const int asked = s->offered && s->game && s->logic && s->offer_room_loads == s->room_loads;
+    s->offered = 0;
+    s->said[0] = 0;
+    if (!asked || pe_re_zone_by_id(s->logic, &s->run, &s->progress, want.zone.id, &hit) || hit.from != PE_RE_FROM_PICKUP ||
+        pe_imp_logic_pickup(s->logic, hit.index, &pk) || pk.item != want.item || pk.count != want.count || pk.flag != want.flag ||
+        pe_re_pickup_gone(s->logic, &s->run, &s->progress, &pk)) return PE_RE_STAY;
+    s->asking = 0;
+    return take_pickup(s, &pk);
 }
 
 /* RE2 SCE_AT.C aotHikidashiCheck / sceAotHikidashi (kind 13: locked desk drawers in 1-0E, 1-13, 1-15, 2-01).
@@ -1196,13 +1228,20 @@ PeReChange pe_re_session_step(PeReSession *s, const char *store, double x, doubl
         if (pe_re_zone_check(s->logic, &s->run, &s->progress, x, z, s->facing, s->floor, 1, s->progress.flags.work,
                              hits, 1) == 1) {
             s->at_zone = hits[0].id;                          /* At_sce_no: the zone she set off */
+            s->asking = s->confirm_pickups;
             const PeReChange c = zone_act(s, store, &hits[0], 1, why, n);
+            s->asking = 0;
             if (c != PE_RE_STAY || s->said[0]) return c;
             if (hits[0].sce == PE_RE_ZONE_EVENT || hits[0].sce == PE_RE_ZONE_FLAG) goto every_frame;   /* then the same */
         }                                                  /* frame's underfoot zones (Sce_at), before its event runs */
         /* else, more forgiving than the game: a door, pickup or message zone she stands in */
         if (pe_re_door_at(s->logic, &s->run, x, z, &d) >= 0) return take_door(s, store, &d, why, n);
-        if (pe_re_pickup_at(s->logic, &s->run, &s->progress, x, z, &pk) >= 0) return take_pickup(s, &pk);
+        if (pe_re_pickup_at(s->logic, &s->run, &s->progress, x, z, &pk) >= 0) {
+            s->asking = s->confirm_pickups;
+            const PeReChange c = take_pickup(s, &pk);
+            s->asking = 0;
+            return c;
+        }
         const int message = pe_re_message_at(s->logic, &s->run, x, z);
         if (message >= 0 && !pe_re_message(s->logic, (uint32_t)message, s->said, sizeof s->said)) return PE_RE_SAID;
     }

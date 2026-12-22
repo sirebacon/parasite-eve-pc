@@ -5206,7 +5206,8 @@ static void test_new_game_modes(void) {
     CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE) &&
           pe_re_flag(&s.progress.flags, PE_RE_FG_STATUS, PE_RE_STAT_EASY_MODE) &&
           !pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ARRANGE));
-    CHECK(s.progress.held == 1 && s.progress.pocket[0].item == 0x14 && s.progress.pocket[0].count == 120);
+    CHECK(s.progress.held == 2 && s.progress.pocket[0].item == 0x14 && s.progress.pocket[0].count == 120);
+    CHECK(s.progress.pocket[1].item == PE_RE2_HINTS_LEON && pe_re_slots_used(&s.progress) == 1);   /* a file takes no slot */
     CHECK(s.progress.boxed == 3 && s.progress.box[2].item == 0x23);
     CHECK(pe_re_session_life_percent(&s, 0x10) == 72 && pe_re_session_life_percent(&s, 0x36) == 67 &&
           pe_re_session_life_percent(&s, 0x21) == 100);
@@ -5217,7 +5218,8 @@ static void test_new_game_modes(void) {
     pe_re_session_new_game_mode(&s, PE_RE_MODE_ARRANGE);
     CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_EASY_MODE) &&
           pe_re_flag(&s.progress.flags, PE_RE_FG_SYSTEM, PE_RE_SYS_ARRANGE));
-    CHECK(s.progress.held == 0 && s.progress.weapons[0].item == 0x0F && s.progress.weapons[0].loaded == 0xFF &&
+    CHECK(s.progress.held == 1 && s.progress.pocket[0].item == PE_RE2_HINTS_CLAIRE && pe_re_slots_used(&s.progress) == 0);
+    CHECK(s.progress.weapons[0].item == 0x0F && s.progress.weapons[0].loaded == 0xFF &&
           s.progress.equipped_weapon == 0x0F);
     CHECK(s.progress.box[0].count == 0xFF && s.progress.box[4].count == 0xFF);           /* endless */
     CHECK(s.progress.boxed == 8 && s.progress.box[0].item == 0x12 && s.progress.box[4].item == 0x11 &&
@@ -5225,9 +5227,9 @@ static void test_new_game_modes(void) {
           s.progress.box[7].item == 0x14);
     /* taking the Gatling Gun out goes to the host's guns, the knife to the pocket */
     CHECK(!pe_re_box_take_routed(&s.progress, 0, "re2", route_gatling) && s_routed_item == 0x12 &&
-          s_routed_count == 0xFF && s.progress.boxed == 7 && s.progress.held == 0);
-    CHECK(!pe_re_box_take_routed(&s.progress, 4, "re2", route_gatling) && s.progress.held == 1 &&
-          s.progress.pocket[0].item == 0x01);
+          s_routed_count == 0xFF && s.progress.boxed == 7 && s.progress.held == 1);
+    CHECK(!pe_re_box_take_routed(&s.progress, 4, "re2", route_gatling) && s.progress.held == 2 &&
+          s.progress.pocket[1].item == 0x01);
 }
 
 static void test_title_switcher(void) {
@@ -5976,6 +5978,84 @@ static void test_pushable_objects_and_puzzles(void) {
     free(logic);
 }
 
+/* T2-4: with confirm_pickups an examined pickup is offered, and only a yes to one that is still there takes it. */
+static void test_confirm_pickups(void) {
+    PeImpLogicBuilder *b = pe_imp_logic_begin(PE_IMP_RE2, 0, 0x0C, 0);
+    CHECK(b != NULL);
+    if (!b) return;
+    const uint8_t manual = PE_RE_SAT_PLAYER | PE_RE_SAT_MANUAL | PE_RE_SAT_FRONT;
+    const PeImpTrigger drawer = {
+        .zone = {.id = 4, .sce = PE_RE_ZONE_DRAWER, .sat = manual, .floor = 0,
+                 .x = {-1000, -500, -500, -1000}, .z = {-500, -500, 500, 500}},
+        .data = {5, 0, 5, 0, 0, 0}
+    };
+    const PeImpPickup items[2] = {
+        {.zone = {.id = 5, .sce = PE_RE_ZONE_ITEM, .sat = manual, .floor = 0,
+                  .x = {-1000, -500, -500, -1000}, .z = {-500, -500, 500, 500}}, .item = 0x20, .count = 15, .flag = 12},
+        {.zone = {.id = 6, .sce = PE_RE_ZONE_ITEM, .sat = manual, .floor = 0,
+                  .x = {500, 1000, 1000, 500}, .z = {-500, -500, 500, 500}}, .item = 0x20, .count = 10, .flag = 13},
+    };
+    CHECK(!pe_imp_logic_add_trigger(b, &drawer, 1));
+    CHECK(!pe_imp_logic_add_pickup(b, items, 2));
+    PeImpRoomLogic *logic = pe_imp_logic_finish(b);
+    CHECK(logic != NULL);
+    if (!logic) return;
+
+    static PeReSession s;
+    char why[64] = "";
+    memset(&s, 0, sizeof s);
+    s.game = pe_re_game_named("re2");
+    s.logic = logic;
+    s.auto_message = -1;
+    s.at_zone = 255;
+    s.confirm_pickups = 1;
+    s.x = 200.0; s.facing = 3072;                           /* facing +X, toward pickup 6 */
+
+    CHECK(pe_re_session_take_offered(&s) == PE_RE_STAY);    /* a yes to nothing */
+
+    /* asked, and nothing is taken before the answer or after a no */
+    CHECK(pe_re_session_step(&s, NULL, 200.0, 0.0, 1, why, sizeof why) == PE_RE_OFFER);
+    CHECK(!strncmp(s.said, "Take the ", 9) && strstr(s.said, "(10)?"));
+    CHECK(!pe_re_has(&s.progress, 0x20));
+    CHECK(!s.asking);
+    s.offered = 0;
+    CHECK(pe_re_session_take_offered(&s) == PE_RE_STAY);
+    CHECK(!pe_re_has(&s.progress, 0x20));
+
+    /* stale: the room was left and entered again while the question was up */
+    CHECK(pe_re_session_step(&s, NULL, 200.0, 0.0, 1, why, sizeof why) == PE_RE_OFFER);
+    s.room_loads++;
+    CHECK(pe_re_session_take_offered(&s) == PE_RE_STAY);
+    CHECK(!pe_re_has(&s.progress, 0x20));
+
+    /* stale: another item is in its place */
+    CHECK(pe_re_session_step(&s, NULL, 200.0, 0.0, 1, why, sizeof why) == PE_RE_OFFER);
+    s.offer.item = 0x21;
+    CHECK(pe_re_session_take_offered(&s) == PE_RE_STAY);
+    CHECK(!pe_re_has(&s.progress, 0x20) && !pe_re_has(&s.progress, 0x21));
+
+    /* yes takes it once; a second yes takes nothing */
+    CHECK(pe_re_session_step(&s, NULL, 200.0, 0.0, 1, why, sizeof why) == PE_RE_OFFER);
+    CHECK(pe_re_session_take_offered(&s) == PE_RE_SAID);
+    CHECK(pe_re_has(&s.progress, 0x20));
+    const PeReProgress after = s.progress;
+    CHECK(pe_re_session_take_offered(&s) == PE_RE_STAY);
+    CHECK(!memcmp(&after, &s.progress, sizeof after));
+
+    /* stale: taken by something else meanwhile */
+    s.x = -200.0; s.facing = 1024;                          /* the drawer */
+    pe_re_give(&s.progress, 0x1F, 1);
+    CHECK(pe_re_session_step(&s, NULL, -200.0, 0.0, 1, why, sizeof why) == PE_RE_OFFER);
+    CHECK(pe_re_flag(&s.progress.flags, PE_RE_FG_KEY, 5));  /* unlocked, its item still inside */
+    s.confirm_pickups = 0;
+    CHECK(pe_re_session_step(&s, NULL, -200.0, 0.0, 1, why, sizeof why) == PE_RE_SAID);
+    const PeReProgress taken = s.progress;
+    s.offered = 1;
+    CHECK(pe_re_session_take_offered(&s) == PE_RE_STAY);
+    CHECK(!memcmp(&taken, &s.progress, sizeof taken));
+    free(logic);
+}
+
 int main(int argc, char **argv) {
     pe_imp_world_types_register();   /* the room types a scan stores (pe_imp_world.h) */
     if (argc == 3 && !strcmp(argv[1], "--host-store")) return re_headless_smoke(argv[2], 0) != 0;
@@ -6003,6 +6083,7 @@ int main(int argc, char **argv) {
     test_aot_on_door_then_message();
     test_movie_script();
     test_pushable_objects_and_puzzles();
+    test_confirm_pickups();
     test_system_and_voice_bits();
     test_condition_checks();
     test_cut_be_set();
