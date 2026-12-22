@@ -139,7 +139,50 @@ static unsigned turned_room(const PeReSession *s, int owned, Room *r) {
 
 static void add(PeReMapView *v, const Room *r, unsigned row, int now, int left) {
     if (v->count >= PE_RE_MAP_PIECES || !r->w || !r->h) return;
-    v->piece[v->count++] = (PeReMapPiece){r->u, r->v, r->w, r->h, (uint8_t)(row - ROW0), (uint8_t)now, (uint8_t)left, r->x, r->y};
+    v->piece[v->count++] = (PeReMapPiece){r->u, r->v, r->w, r->h, (uint8_t)(row - ROW0), (uint8_t)now, (uint8_t)left, 0, r->x, r->y};
+}
+
+enum { FIRST_KEY = 0x58, KEYS_AT = 64 };     /* RE2's door keys are items 0x58 to 0x63; 4 bits hold up to 0x66 */
+
+/* The first mark of a lock (a wide door has two), or -1. */
+static int mark_of(const PeReSession *s, unsigned lock) {
+    for (int i = 0; s->exe_tables.have_map_locks && i < PE_IMP_EXE_MAP_LOCKS; i++)
+        if (s->exe_tables.map_locks[i][0] == lock) return i;
+    return -1;
+}
+
+void pe_re_map_learn_key(PeReSession *s, unsigned lock_id, unsigned item) {
+    if (!s->game || strcmp(s->game->game, "re2") || item < FIRST_KEY || item > FIRST_KEY + 14) return;
+    const int mark = mark_of(s, lock_id & 0x3F);
+    for (unsigned k = 0; mark >= 0 && k < 4; k++)
+        pe_re_flag_set(&s->progress.flags, PE_RE_FG_KEY, KEYS_AT + 4 * (unsigned)mark + k, (item - FIRST_KEY + 1) >> k & 1);
+}
+
+static uint8_t learned_key(const PeReFlags *f, unsigned mark) {
+    unsigned n = 0;
+    for (unsigned k = 0; k < 4; k++) n |= (unsigned)pe_re_flag(f, PE_RE_FG_KEY, KEYS_AT + 4 * mark + k) << k;
+    return (uint8_t)(n ? FIRST_KEY + n - 1 : 0);
+}
+
+/* St_init_map_floor and St_disp_map_floor: a small bar over each locked door the game marks, once the page's
+ * map is found and until the door is unlocked. It's cut from the page's own bottom line, in its key's colour.
+ * The game blinks them; here they're steady. */
+static void add_locks(const PeReSession *s, unsigned page, PeReMapView *v) {
+    enum { NOT_FIRST = 0x40, NOT_B = 0x80, ROW = 0x1FC };
+    const PeReFlags *f = &s->progress.flags;
+    if (!s->exe_tables.have_map_locks || special_run(s) || !pe_re_flag(f, FG_OWNED, page)) return;
+    for (unsigned i = 0; i < PE_IMP_EXE_MAP_LOCKS; i++) {
+        const uint8_t *e = s->exe_tables.map_locks[i];
+        if (e[1] != page || pe_re_flag(f, PE_RE_FG_KEY, e[0])) continue;
+        if (scenario_b(s) ? e[2] & NOT_B || (e[2] & NOT_FIRST && s->player == 1) : e[2] & NOT_FIRST) continue;
+        const Room r = {.u = (uint8_t)((e[2] & 3) * 8 + (e[3] ? 0 : 0x20)), .v = 0xF8, .w = 8, .h = 8,
+                        .x = (int16_t)pe_le16(e + 4), .y = (int16_t)pe_le16(e + 6)};
+        const unsigned before = v->count;
+        add(v, &r, ROW, 0, 0);
+        if (v->count == before) continue;
+        v->locks++;
+        if (mark_of(s, e[0]) == (int)i) v->piece[before].key = learned_key(f, i);
+    }
 }
 
 int pe_re_map_view(const PeReSession *s, int page, PeReMapView *v) {
@@ -182,6 +225,7 @@ int pe_re_map_view(const PeReSession *s, int page, PeReMapView *v) {
     static const Room k_label[2] = {{.w = 0x60, .h = 0x20, .x = 10, .y = 16},          /* the page's name and floor */
                                     {.u = 0x60, .w = 0x20, .h = 0x30, .x = 250, .y = 21}};
     add(v, &k_label[0], 0x1F1, 0, 0), add(v, &k_label[1], 0x1F1, 0, 0);
+    add_locks(s, (unsigned)no, v);
     return 0;
 }
 
@@ -241,7 +285,7 @@ static int compose(PeReMapArt *a, const PeReMapView *v) {
                 if (from[3]) memcpy(full + 4 * (oy * PE_RE_MAP_WIDE + ox), from, 4);
             }
     if (x1 <= x0) { free(full); return -1; }
-    a->w = x1 - x0, a->h = y1 - y0;
+    a->w = x1 - x0, a->h = y1 - y0, a->x0 = x0, a->y0 = y0;
     a->rgba = malloc((size_t)a->w * (size_t)a->h * 4);
     for (int y = 0; a->rgba && y < a->h; y++)
         memcpy(a->rgba + 4 * (size_t)y * (size_t)a->w, full + 4 * ((y0 + y) * PE_RE_MAP_WIDE + x0), 4 * (size_t)a->w);

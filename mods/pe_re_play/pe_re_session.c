@@ -399,6 +399,11 @@ static const PeReExeTables *session_exe_tables(void *ctx) {
             memcpy(s->exe_tables.map, map, sizeof s->exe_tables.map);
             s->exe_tables.have_map = 1;
         }
+        const uint8_t *locks = l ? pe_imp_logic_section(l, PE_IMP_EXE_MAPK, NULL, &m) : NULL;
+        if (locks && m >= sizeof s->exe_tables.map_locks) {
+            memcpy(s->exe_tables.map_locks, locks, sizeof s->exe_tables.map_locks);
+            s->exe_tables.have_map_locks = 1;
+        }
         free(l);
     }
     return s->exe_tables.have_sound || s->exe_tables.have_div || s->exe_tables.have_map ? &s->exe_tables : NULL;
@@ -789,7 +794,13 @@ int pe_re_session_entrance(const PeReSession *s, const char *store, uint32_t sta
 
 /* Through door `d`: locked says why; else the next room, placed as the door says. */
 static PeReChange take_door(PeReSession *s, const char *store, const PeImpDoor *d, char *why, size_t n) {
-    if (pe_re_door_try(&s->progress, d, s->items, s->said, sizeof s->said) == PE_RE_DOOR_LOCKED) return PE_RE_SAID;
+    if (pe_re_door_try(&s->progress, d, s->items, s->said, sizeof s->said) == PE_RE_DOOR_LOCKED) {
+        if (d->lock_type != PE_RE_LOCK_OTHER_SIDE) {
+            pe_re_session_exe_tables(s);
+            pe_re_map_learn_key(s, d->lock_id, d->lock_type);
+        }
+        return PE_RE_SAID;
+    }
     const uint32_t stage = d->stage == PE_RE_STAGE_HERE ? s->stage : d->stage;
     if (!pe_re_session_enter(s, store, stage, d->room, d->camera, d->next_x, d->next_z, pe_re_facing_of(d->next_dir), why, n)) {
         s->floor = pe_re_floor_of(d->next_y);
