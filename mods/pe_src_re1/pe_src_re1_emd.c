@@ -533,6 +533,7 @@ static int describe_weapon(const char *local_id, PeImpWeaponInfo *out) {
     if (strncmp(local_id, "weapon/", 7) || strlen(local_id) != 15 || strcmp(local_id + 10, "/held")) return -1;
     out->uses = local_id[9] == '1' ? PE_IMP_WEAPON_MELEE : PE_IMP_WEAPON_GUN;
     out->traits = PE_IMP_WEAPON_GRIPPED, out->owner_height = PE_IMP_WEAPON_TAKEN_HEIGHT;
+    if (strchr("35678", local_id[9])) out->traits |= PE_IMP_WEAPON_TWO_HANDED;   /* shotgun, flamethrower, bazooka, rocket launcher, minigun */
     return 0;
 }
 

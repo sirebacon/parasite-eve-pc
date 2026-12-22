@@ -558,9 +558,13 @@ const PeImpReader g_re3_weapons_ps1 = {
 /* "weapon/plxxwyy/held": yy the weapon's number, 01 the knife; the weapon alone, taken out of part 11
  * of the whole person "weapon/plxxwyy" (above). A hand with nothing in it has none. */
 static int describe_weapon(const char *local_id, PeImpWeaponInfo *out) {
+    /* the shotguns, grenade and rocket launchers, gatling gun, mine throwers and M4A1 (k_weapon) */
+    static const char *const k_two[] = {"04", "06", "07", "08", "09", "0a", "0b", "0c", "0e", "0f", "10", "13", "14"};
     if (strncmp(local_id, "weapon/", 7) || strlen(local_id) != 19 || strcmp(local_id + 14, "/held")) return -1;
     out->uses = !strncmp(local_id + 12, "01", 2) ? PE_IMP_WEAPON_MELEE : PE_IMP_WEAPON_GUN;
     out->traits = PE_IMP_WEAPON_GRIPPED, out->owner_height = PE_IMP_WEAPON_TAKEN_HEIGHT;
+    for (size_t i = 0; i < sizeof k_two / sizeof k_two[0]; i++)
+        if (!strncmp(local_id + 12, k_two[i], 2)) out->traits |= PE_IMP_WEAPON_TWO_HANDED;
     return 0;
 }
 

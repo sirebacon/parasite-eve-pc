@@ -6,7 +6,7 @@
  * weapon section (pe_src_ff7_weapon.c) read, described, baked, held and packed: colour only, no picture.
  * With PE_TEST_RE1/2/3_DISC and PE_TEST_FF7_DISC, every weapon of those games she can hold, held and
  * packed, and with PE_TEST_DISC a picture of each (weapon-hold-<game>.ppm, 8 to a row: a gun as her
- * handgun, a blade as her club). */
+ * handgun or, two-handed, her rifle, a blade as her club). */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -96,6 +96,8 @@ static void made_up_test(void) {
         {PE_IMP_WEAPON_MELEE, PE_IMP_WEAPON_GRIPPED, 2, 555, PE1_WEAPON_CLUB, "pair"},
         {PE_IMP_WEAPON_GUN, 0, 1, 555, PE1_WEAPON_RIFLE, "grip isn't known"},
         {PE_IMP_WEAPON_GUN, PE_IMP_WEAPON_GRIPPED, 1, 0, PE1_WEAPON_RIFLE, "size"},
+        {PE_IMP_WEAPON_GUN, PE_IMP_WEAPON_GRIPPED | PE_IMP_WEAPON_TWO_HANDED, 1, 555, PE1_WEAPON_HANDGUN, "two hands"},
+        {PE_IMP_WEAPON_GUN, PE_IMP_WEAPON_GRIPPED | PE_IMP_WEAPON_TWO_HANDED, 1, 555, PE1_WEAPON_SPECIAL, "two hands"},
         {PE_IMP_WEAPON_GUN, PE_IMP_WEAPON_GRIPPED, 1, 555, 0, "no such kind"},
         {PE_IMP_WEAPON_GUN, PE_IMP_WEAPON_GRIPPED, 1, 555, PE1_WEAPON_KINDS, "no such kind"}};
     for (size_t i = 0; i < sizeof k_no / sizeof k_no[0]; i++) {
@@ -486,14 +488,14 @@ static void game_test(const char *game, const char *env, const PeImpReader *read
     /* her, and a file of hers for the aim and one for the strike */
     PeImpDisc *d = disc && *disc ? pe_imp_disc_open(disc, why, sizeof why) : NULL;
     PeModel aya = {0};
-    PeBuf tex = {0}, data = {0}, file[2] = {{0}}, row[2] = {{0}};
+    PeBuf tex = {0}, data = {0}, file[3] = {{0}}, row[3] = {{0}};
     if (d) {
-        static const int k_run[2] = {30 + PE1_WEAPON_HANDGUN, 30 + PE1_WEAPON_CLUB};
+        static const int k_run[3] = {30 + PE1_WEAPON_HANDGUN, 30 + PE1_WEAPON_CLUB, 30 + PE1_WEAPON_RIFLE};
         const uint32_t base = pe_imp_disc_lba(d, pe_imp_disc_find(d, "PE.IMG"));
         tex = run_of(d, base, 15), data = run_of(d, base, 20);
         const PeRoomBlobs player = {NULL, (uint8_t *)tex.p, (uint8_t *)data.p, 0, tex.n, data.n};
         CHECK(pe_model_decode_player(&player, &aya));
-        for (int i = 0; i < 2; i++) file[i] = run_of(d, base, k_run[i]), row[i] = record_of(file[i], PE_DIR_ROWS, i ? 7 : 8);
+        for (int i = 0; i < 3; i++) file[i] = run_of(d, base, k_run[i]), row[i] = record_of(file[i], PE_DIR_ROWS, i == 1 ? 7 : 8);
     }
     const int rows = n / COLS + 1, width = COLS * CELL, height = rows * CELL;
     uint8_t *sheet = d ? calloc((size_t)width * (size_t)height, 3) : NULL;
@@ -509,7 +511,8 @@ static void game_test(const char *game, const char *env, const PeImpReader *read
         const Pe1WeaponSpot spots[PE1_WEAPON_PAGES] = {{0x0283, 0x4010}, {0x0284, 0x4010}, {0x0285, 0x4010}, {0x0286, 0x4010}};
         double facing = 0;
         if (strcmp(a[i].type, "Model") || pe_imp_weapon_info(a[i].id, &in)) continue;
-        const int blade = !(in.uses & PE_IMP_WEAPON_GUN), kind = blade ? PE1_WEAPON_CLUB : PE1_WEAPON_HANDGUN;
+        const int blade = !(in.uses & PE_IMP_WEAPON_GUN), two = (in.traits & PE_IMP_WEAPON_TWO_HANDED) != 0,
+                  kind = blade ? PE1_WEAPON_CLUB : two ? PE1_WEAPON_RIFLE : PE1_WEAPON_HANDGUN, pose = blade ? 1 : two ? 2 : 0;
         if (!pe1_weapon_suits(&in, kind, why, sizeof why)) { refused++; continue; }
         CHECK(!pe_imp_catalog_model(k_store, a[i].id, &m, why, sizeof why));
         if (pe_imp_model_has_colour(&m)) CHECK(!pe_imp_bake_colour(&m, NULL, why, sizeof why));
@@ -524,8 +527,8 @@ static void game_test(const char *game, const char *env, const PeImpReader *read
         pe1_weapon_art_free(&art);
         CHECK(!pe_model_from_imp(&m, in.part, &w, why, sizeof why));
         pe1_weapon_place(&h, w.vert, w.verts);
-        if (strstr(a[i].name, "Rifle M4A1")) CHECK(fabs(climb(&w)) < 0.15);      /* RE3's rifle: level, not on a slant */
-        if (sheet) CHECK(draw_held(sheet, width, held % COLS, held / COLS, &aya, &w, 1, row[blade], row[blade].p[2] / (blade ? 3 : 2),
+        if (strstr(a[i].name, "Rifle M4A1")) CHECK(two && fabs(climb(&w)) < 0.15);      /* RE3's rifle: level, not on a slant */
+        if (sheet) CHECK(draw_held(sheet, width, held % COLS, held / COLS, &aya, &w, 1, row[pose], row[pose].p[2] / (blade ? 3 : 2),
                                    blade ? 2560 : 3584) > 2000);
         pe_model_free(&w), pe_imp_model_free(&m), held++;
     }
@@ -539,7 +542,7 @@ static void game_test(const char *game, const char *env, const PeImpReader *read
         if (f) fprintf(f, "P6\n%d %d\n255\n", width, (held / COLS + 1) * CELL), fwrite(sheet, 3, (size_t)width * (size_t)(held / COLS + 1) * CELL, f), fclose(f);
         pe_model_free(&aya);
     }
-    free(sheet), free(a), free((void *)tex.p), free((void *)data.p), free((void *)file[0].p), free((void *)file[1].p);
+    free(sheet), free(a), free((void *)tex.p), free((void *)data.p), free((void *)file[0].p), free((void *)file[1].p), free((void *)file[2].p);
     if (d) pe_imp_disc_close(d);
     pe_imp_registry_reset();
 }
