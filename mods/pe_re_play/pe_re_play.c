@@ -1376,7 +1376,7 @@ static void show_fades(int off) {
                 if (shadows[i].work == 0 && !s_session.run.looks.super[0]) {
                     const double yaw = s_session.cdir_y * (acos(-1.0) / 2048.0);
                     shadows[i].x = s_session.x + shadows[i].off_x * cos(yaw) + shadows[i].off_z * sin(yaw);
-                    shadows[i].y = -(double)s_session.floor * PE_RE2_FLOOR_HEIGHT;
+                    shadows[i].y = pe_re_session_height(&s_session);
                     shadows[i].z = s_session.z - shadows[i].off_x * sin(yaw) + shadows[i].off_z * cos(yaw);
                     shadows[i].dir = s_session.cdir_y;
                 }
@@ -2216,6 +2216,8 @@ static int on_frame(void *ctx, void *user) {
             re_host()->place_player(s_session.x, s_session.z);
             re_host()->face_player(s_session.facing);
         }
+        if (s_session.raised && RE_HOST_HAS(re_host(), set_player_height))
+            re_host()->set_player_height(pe_re_session_height(&s_session));
         s_session.moved = 0;
     }
     if (s_playing && script_change == PE_RE_CAMERA) show_cut();
@@ -2520,20 +2522,26 @@ static void to_room(void) {
     char why[200] = "";
     if (s_battle_paused || s_movie_playing) return;
     if (!s_playing) { snprintf(s_status, sizeof s_status, "Start a game first."); return; }
-    if (pe_re_session_enter(&s_session, s_store, (uint32_t)(s_jump_stage - 1), (uint32_t)s_jump_room, 0, 0, 0, 0, why,
-                            sizeof why)) {
+    /* As the door from another room brings her in: its spot, floor and camera. A view alone doesn't say
+     * which floor it shows (4-01's camera 0 films the upper one). */
+    PeImpDoor in;
+    const int entrance = !pe_re_session_entrance(&s_session, s_store, (uint32_t)(s_jump_stage - 1), (uint32_t)s_jump_room, &in);
+    if (!entrance) memset(&in, 0, sizeof in);
+    if (pe_re_session_enter(&s_session, s_store, (uint32_t)(s_jump_stage - 1), (uint32_t)s_jump_room, in.camera, in.next_x,
+                            in.next_z, entrance ? pe_re_facing_of(in.next_dir) : 0, why, sizeof why)) {
         snprintf(s_status, sizeof s_status, "Can't go there: %s.", why);
         return;
     }
+    s_session.floor = pe_re_floor_of(in.next_y);
     pe_re_door_cancel();
     s_room_reported = 0;
     re_host()->set_placements(NULL, 0);
-    /* Camera 0 first, Aya where its view meets the floor. Some rooms' camera 0 shows no floor she can
+    /* No door leads here: camera 0 first, the player where its view meets the floor. Some rooms' camera 0 shows no floor she can
      * stand on (5-06's looks down from high above): then she stands in a doorway the scripts have set
      * up, in the camera that covers it, as a door would bring her in. */
     char room[PE_IMP_ID_MAX], why2[200] = "";
     pe_re_room_id(s_session.game->game, s_session.stage, s_session.room, room, sizeof room);
-    if (!re_host()->show_room(room, s_session.logic, pe_re_session_picture_camera(&s_session), s_session.floor, 0,
+    if (!re_host()->show_room(room, s_session.logic, pe_re_session_picture_camera(&s_session), s_session.floor, entrance,
                               s_session.x, s_session.z, s_session.facing, why2, sizeof why2)) {
         room_shown();
         return;
