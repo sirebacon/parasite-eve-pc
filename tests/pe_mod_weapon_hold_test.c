@@ -327,7 +327,11 @@ static void looks_test(void) {
 
 /* ---- pictures ---- */
 #define CELL 200
-static uint16_t s_table[46];                                                     /* runs 0 .. 45 */
+/* g_PeImageSectorTable's first runs, 0 .. 45 (cdrom/scene_assets.c): 15 / 20 Aya in her jacket, 31-38 her
+ * weapons with the moves for each, 39-44 their textures. */
+static const uint16_t s_table[46] = {
+    0, 71, 72, 87, 121, 126, 131, 153, 156, 157, 180, 197, 200, 203, 220, 237, 254, 271, 288, 316, 340, 368, 396,
+    428, 434, 442, 448, 456, 464, 472, 478, 483, 489, 497, 503, 510, 519, 526, 532, 537, 539, 541, 544, 547, 550, 553};
 static PeBuf run_of(PeImpDisc *d, uint32_t base, int run) {
     char why[200];
     const uint32_t n = s_table[run + 1] - s_table[run];
@@ -405,17 +409,11 @@ static int draw_held(uint8_t *sheet, int width, int cx, int cy, const PeModel *b
 }
 
 static void pictures(const char *disc) {
-    /* g_PeImageSectorTable's first runs (cdrom/scene_assets.c): 15 / 20 Aya in her jacket, 31-38 her
-     * weapons with the moves for each, 39-44 their textures. */
-    static const uint16_t k_table[46] = {
-        0, 71, 72, 87, 121, 126, 131, 153, 156, 157, 180, 197, 200, 203, 220, 237, 254, 271, 288, 316, 340, 368, 396,
-        428, 434, 442, 448, 456, 464, 472, 478, 483, 489, 497, 503, 510, 519, 526, 532, 537, 539, 541, 544, 547, 550, 553};
     char why[200];
     PeImpDisc *d = pe_imp_disc_open(disc, why, sizeof why);
     const int img = d ? pe_imp_disc_find(d, "PE.IMG") : -1;
     CHECK(img >= 0);
     if (img < 0) return;
-    memcpy(s_table, k_table, sizeof s_table);
     const uint32_t base = pe_imp_disc_lba(d, img);
     const PeBuf tex = run_of(d, base, 15), data = run_of(d, base, 20), shared = run_of(d, base, 39);
     const PeRoomBlobs player = {NULL, (uint8_t *)tex.p, (uint8_t *)data.p, 0, tex.n, data.n};
@@ -460,6 +458,18 @@ static void pictures(const char *disc) {
 }
 
 /* ---- the other games: every weapon she can hold ---- */
+/* How far a gun climbs from its back fifth to its front fifth, as a share of its length: about 0 when level. */
+static double climb(const PeModel *w) {
+    double lo = 1e9, hi = -1e9, at[2] = {0};
+    int n[2] = {0};
+    for (int i = 0; i < w->verts; i++) { if (w->vert[i][1] < lo) lo = w->vert[i][1]; if (w->vert[i][1] > hi) hi = w->vert[i][1]; }
+    for (int i = 0; i < w->verts; i++) {
+        const double along = (w->vert[i][1] - lo) / (hi - lo);
+        if (along < 0.2) at[0] -= w->vert[i][2], n[0]++;                         /* her thumb, a gun's top, is at -z */
+        if (along > 0.8) at[1] -= w->vert[i][2], n[1]++;
+    }
+    return n[0] && n[1] ? (at[1] / n[1] - at[0] / n[0]) / (hi - lo) : 1;
+}
 static void game_test(const char *game, const char *env, const PeImpReader *reader, const PeImpWeaponSource *source,
                       const char *naming, int least, const char *disc) {
     enum { COLS = 8 };
@@ -514,6 +524,7 @@ static void game_test(const char *game, const char *env, const PeImpReader *read
         pe1_weapon_art_free(&art);
         CHECK(!pe_model_from_imp(&m, in.part, &w, why, sizeof why));
         pe1_weapon_place(&h, w.vert, w.verts);
+        if (strstr(a[i].name, "Rifle M4A1")) CHECK(fabs(climb(&w)) < 0.15);      /* RE3's rifle: level, not on a slant */
         if (sheet) CHECK(draw_held(sheet, width, held % COLS, held / COLS, &aya, &w, 1, row[blade], row[blade].p[2] / (blade ? 3 : 2),
                                    blade ? 2560 : 3584) > 2000);
         pe_model_free(&w), pe_imp_model_free(&m), held++;
