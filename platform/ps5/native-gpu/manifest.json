@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "e9880bd69aa11851f135dd0eb84d70eba326a2f0d2cdcc52eabf41d3fd60c190"
+      "sha256": "f36b00ffb7e24e76a5399e3d69a71f6a45c62cee6847e6f70494951ad5b5c23e"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4890,7 +4890,7 @@
     },
     {
       "path": "mods/pe_re_play/hosts/pe1/pe_re_stage.c",
-      "sha256": "64b8f4d9a61ff32c5b040c5f1e23c5e05240c6e04f93ffef3495a12231d98021"
+      "sha256": "03f28f013185af718cd7db11da4d690c04090486caed73c68b50529a73ef63d7"
     },
     {
       "path": "mods/pe_re_play/re_host.h",
