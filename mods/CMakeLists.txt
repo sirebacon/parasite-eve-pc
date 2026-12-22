@@ -264,6 +264,7 @@ foreach(mod IN LISTS pe_enabled_mods)
     if(mod STREQUAL "pe_re_play")
         list(APPEND pe_mod_sources
             pe_re_play/hosts/pe1/pe_re_play_mod.c
+            pe_re_play/hosts/pe1/pe_re_story_files.c
             pe_re_play/hosts/pe1/re_host_pe1.c
             pe_re_play/hosts/pe1/pe_re_stage.c
             pe_re_play/hosts/pe1/pe_re_box.c
@@ -1107,6 +1108,19 @@ if(BUILD_TESTING)
         ${PROJECT_SOURCE_DIR}/tests)
     target_link_libraries(test-re-save PRIVATE SDL3::SDL3)
     add_test(NAME mod-re-save COMMAND test-re-save)
+    # Story packs: reading, mistakes, two packs at once, and the session telling a message in a pack's words.
+    add_executable(test-re-story ${PROJECT_SOURCE_DIR}/tests/pe_re_story_test.c
+        pe_re_play/pe_re_story.c
+        pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_walk_axes.c pe_re_play/pe_re_tank.c pe_re_play/pe_re_map.c pe_re_play/pe_re_docs.c
+        pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c ${pe_re_game_pack_sources}
+        pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
+        $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
+    target_include_directories(test-re-story PRIVATE host import/core import/world pe_re_play
+        ${PROJECT_SOURCE_DIR}/tests)
+    target_link_libraries(test-re-story PRIVATE SDL3::SDL3)
+    target_compile_definitions(test-re-story PRIVATE
+        PE_RE_STORY_EXAMPLE="${PROJECT_SOURCE_DIR}/docs/re_story_example/barry_at_kendos/pack.txt")
+    add_test(NAME mod-re-story COMMAND test-re-story)
     # The sound audit: clip checks, the decoder's stop at a loop end, effect tables, a made-up import (T0-4).
     add_executable(test-re-audio ${PROJECT_SOURCE_DIR}/tests/pe_re_audio_test.c pe_re_play/pe_re_audio.c
         pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_walk_axes.c pe_re_play/pe_re_tank.c pe_re_play/pe_re_map.c pe_re_play/pe_re_docs.c
@@ -1126,6 +1140,17 @@ if(BUILD_TESTING)
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
     target_include_directories(pe-re-audio-audit PRIVATE host import/core import/world pe_re_play pe_src_re2)
     target_link_libraries(pe-re-audio-audit PRIVATE SDL3::SDL3 m)
+    # Everything a story pack can name in an imported game: re-story-list <store> <game> (docs/RE_STORY_PACKS.md).
+    add_executable(re-story-list ${PROJECT_SOURCE_DIR}/tools/re_story_list.c
+        pe_re_play/pe_re_item_rules.c pe_re_play/pe_re_inv.c pe_re_play/pe_re_rules.c pe_re_play/pe_re_question.c pe_re_play/pe_re_computer.c pe_re_play/pe_re_skip.c pe_re_play/pe_re_reach.c pe_re_play/pe_re_walk_axes.c pe_re_play/pe_re_tank.c pe_re_play/pe_re_map.c pe_re_play/pe_re_docs.c
+        pe_re_play/pe_re_save.c pe_re_play/pe_re_session.c pe_re_play/pe_re_scd.c ${pe_re_game_pack_sources}
+        pe_re_play/pe_re_sce.c pe_re_play/pe_re_zone.c pe_re_play/pe_re_esp.c
+        pe_src_re1/world/pe_src_re1_logic.c pe_src_re1/world/pe_src_re1_items.c pe_src_re1/world/pe_src_re1_files.c pe_src_re1/pe_src_re1_emd.c
+        pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_items.c pe_src_re2/world/pe_src_re2_files.c pe_src_re2/world/pe_src_re2_sound.c pe_src_re2/pe_src_re2_pld.c
+        pe_src_re3/world/pe_src_re3_logic.c pe_src_re3/world/pe_src_re3_items.c pe_src_re3/world/pe_src_re3_files.c pe_src_re3/world/pe_src_re3_music.c pe_src_re3/pe_src_re3_pld.c
+        $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world>)
+    target_include_directories(re-story-list PRIVATE host import/core import/world pe_re_play pe_src_re1 pe_src_re2 pe_src_re3)
+    target_link_libraries(re-story-list PRIVATE SDL3::SDL3 m)
     # The pre-push check (tools/re_play_preflight.py) catches each problem it is for, on made-up cases.
     find_package(Python3 QUIET COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
@@ -1169,7 +1194,7 @@ if(BUILD_TESTING)
     # RE2's rooms walked door by door from the street.
     pe_feature_test(re-session ${PROJECT_SOURCE_DIR}/tests/pe_mod_re_session_test.c
         ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
-        pe_re_play/hosts/pe1/pe_re_play_mod.c
+        pe_re_play/hosts/pe1/pe_re_play_mod.c pe_re_play/hosts/pe1/pe_re_story_files.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world> $<TARGET_OBJECTS:pe-re-play-core>
         pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_rooms.c
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/world/pe_src_re2_items.c pe_src_re2/world/pe_src_re2_door.c)
@@ -1184,7 +1209,7 @@ if(BUILD_TESTING)
         ${PROJECT_SOURCE_DIR}/tests/pe_re_route_re2.c ${PROJECT_SOURCE_DIR}/tests/pe_re_route_cover.c
         ${PROJECT_SOURCE_DIR}/tests/pe_re_route_heap.c ${PROJECT_SOURCE_DIR}/tests/pe_re_route_trace.c
         ${PROJECT_SOURCE_DIR}/tests/pe_re_headless_host.c
-        pe_re_play/hosts/pe1/pe_re_play_mod.c
+        pe_re_play/hosts/pe1/pe_re_play_mod.c pe_re_play/hosts/pe1/pe_re_story_files.c
         $<TARGET_OBJECTS:pe-import-core> $<TARGET_OBJECTS:pe-import-world> $<TARGET_OBJECTS:pe-re-play-core>
         pe_src_re2/world/pe_src_re2_logic.c pe_src_re2/world/pe_src_re2_rooms.c
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/world/pe_src_re2_items.c pe_src_re2/world/pe_src_re2_door.c)

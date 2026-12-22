@@ -1,0 +1,125 @@
+# Story packs for Resident Evil (design)
+
+**Status, 2026-12-22: R0 (the list) and R1 (one person, message and voice) are built. Barry has been seen in Kendo's place in the running game, without a window or sound; the subtitles and the silenced voices haven't been tried with both.**
+
+A story pack is a folder of text files (and optional sound recordings) that changes who is in a Resident Evil
+game and what they say, write and do. It is one system for RE1, RE2 and RE3.
+
+Decided by the project owner (2026-12-22):
+
+- It is built step by step. **Step 1 replaces** what a game already has. **Step 2 adds** new people, notes and scenes.
+- Characters may cross over between RE1, RE2 and RE3.
+
+RE-Play itself still plays RE2 only (T2-6 and T2-7 are not planned). So the system is designed for three games and
+built and tested on RE2. RE1 and RE3 already work as places to take characters from.
+
+## What the player gets
+
+```ini
+format = 1
+game = re2
+
+[person kendo]
+look = re1:barry
+
+[voice both/1/3]
+play = off
+subtitle = Barry: Sorry. I took you for one of them.
+
+[text 1-01/19]
+say = Gun cases. Barry has already been through them.
+```
+
+- `person`: everyone in the game with this name wears the look. The scripts, moves and life stay the original's.
+- `voice`: a player's name or `both`, then the line's two numbers. `play = off` silences it; the scene keeps its time.
+- `text`: the room, then the message's number. At most 199 characters. A question keeps its own answers.
+- A line starting with `;` or `#` is a comment.
+
+**Using a pack.** Put its folder in `re_story`, beside `import` in the game's settings folder, then choose
+**F1 > Play imported games > Read story packs again**. **Story packs** on the same page turns them all off. Mistakes are
+in `pe_mods.log`, with the file and line. A whole example is in
+[re_story_example/barry_at_kendos](re_story_example/barry_at_kendos/pack.txt).
+
+Notes (`[note chris_diary]`) and recordings of your own (`play = barry_01.wav`) come later (R2, R3).
+
+## Rules
+
+1. **The disc is never changed.** A pack sits between what was read from the disc and what is shown.
+2. **Anything missing or wrong falls back to the original**, with the file and line in the log.
+3. **A swap changes the look, not the role.** A replaced person keeps the original's number, so scripts, life, routines
+   and collision stay the same.
+4. **Packs name other games' characters; they never contain their files.** If that game isn't imported, the original shows.
+5. **Step 1 writes nothing to the save.** A pack can be turned off at any time.
+6. **Pack order decides a conflict**: folders are read by name and the later one wins. The log names both.
+7. **Shared code names no game.** Each game lists its people, rooms and notes in its own file, beside its game pack (T0-22).
+
+## Where it connects
+
+Four questions, each asked in one place. With no answer the original is used.
+
+| Question | Asked where today's code reads | Notes |
+|---|---|---|
+| What does this message say? | `pe_re_message` (`pe_re_rules.c`); three callers, all in `pe_re_session.c` | At most 199 characters now (`PeReSession.said`). A question keeps its own answers: scripts read the answer's number |
+| Which model is this person? | `load_field_meshes` (`hosts/pe1/pe_re_stage.c`), which builds `<game>:enemy/emNN` | The moves are loaded separately (`load_field_moves`) and stay the original's. They need the same number of bones |
+| Which voice plays? | `script_audio` (`pe_re_music.c`), which builds `<game>:voice/<player>/<stage>/<track>` | Scripts wait for the voice to end (`Wsleep`), so a muted line must still take its time |
+| What is on this note? | `pe_re_docs_find` (`pe_re_docs.c`), used by `pe_re_menu.c` | See below |
+
+The packs' rules and the answers are one module of the portable core (`pe_re_story.h`), which names no game and reads no
+files. The host hands it the packs' text (`hosts/pe1/pe_re_story_files.c`) and draws the subtitle (`ReHost.caption_show`).
+
+## What is harder than it looks
+
+- **Spoken lines have no text on the US discs.** Checked: 474 of RE2's 585 spoken lines come with a message number for
+  a subtitle, and those messages are blank on the US discs. A pack gives the *voice* its subtitle instead, shown while the
+  voice plays, so all 585 can have one and the scene's timing doesn't change. A message box would wait for a button.
+- **Notes are pictures.** Each page is an image with the text drawn in it. A changed note needs its pages drawn from
+  text. RE1's pages aren't sorted into notes yet; RE2's and RE3's are.
+- **Crossovers.** RE1's and RE2's people have the same 15 bones in the same order, so an RE1 person can play an RE2
+  person's moves as they are. Only the height of the hips needs correcting, so the feet stay on the floor. RE3 people and
+  children (Sherry) aren't checked yet. Something held is part of the hand: Kendo's shotgun goes when Kendo does.
+- **Texture memory.** A person from another game may use more of it than the original. The swap must be refused, not
+  half drawn, when a room has no space.
+- **The save is nearly full.** RE-Play's section uses 2,046 of 2,048 bytes. Step 2 needs a section of its own, inside
+  the 8 KB all mods share.
+
+## Step 1: replace
+
+**R0's list:** `re-story-list <import store> <re1|re2|re3> [--lengths]` prints every room's people, messages and voices, and
+the notes, written as a pack names them. The list holds the game's own text, so it stays on your computer. RE1's and
+RE3's voices aren't imported, so they aren't listed.
+
+| Slice | What | Done when |
+|---|---|---|
+| **R0** | A list of everything a pack can name: people by room, messages, voice lines and notes, written from the player's own disc. Check whether voiced scenes also show text | Every message and voice the RE2 routes play is in the list |
+| **R1** | One pack, one room: a person from RE1 in RE2, one message, and one voice line muted with a subtitle | Seen in the game; the story routes still finish; with the pack off nothing differs |
+| **R2** | All people, messages and voices of RE2; recordings; two packs at once | A pack that changes every message finishes all five RE2 routes |
+| **R3** | Notes, drawn from text | A changed note reads right on every page |
+| **R4** | For other writers: a menu to turn packs on, "Check pack", reload without restarting, a guide | Someone who hasn't seen the code makes a working pack |
+
+R1 comes first because it holds the riskiest part, the crossover. If that person can't be made to move well, we learn
+it before building the rest.
+
+## Step 2: add
+
+| Slice | What | Needs |
+|---|---|---|
+| **A1** | Conditions and memory: "if you have the key", "only once", "after you met Barry" | The save section |
+| **A2** | New notes, placed in a room | A1, R3 |
+| **A3** | New people standing in a room, to talk to | A1, R1 |
+| **A4** | Short new scenes: walk, turn, speak, camera, wait | A3. RE-Play runs the room scripts itself, so a scene can use the commands it already has |
+| **A5** | Chapters: scenes that lead to each other | A4 |
+
+A pack can't change the main story's own flags until A5, so it can't make a save impossible to finish.
+
+## Shared with Phone Calls
+
+`pe_phone` already has packs of text files, conditions (`needs`), actions (`does`), "heard once" memory, translations and
+an in-game checker. Its files and its picking are written for calls, so story packs start with a reader of their own and
+use the same words for the same things. The conditions other mods offer are shared in A1. Joining the two is worth a
+look only after that.
+
+## Open questions
+
+1. Decided for R1 (owner, 2026-12-22): Kendo in the gun shop (1-01) as RE1's Barry.
+2. Where does it live? The main repository doesn't take new Resident Evil code, so RE-Play's branch or the planned add-on.
+3. Should a pack be able to give a line in several languages from the start?
