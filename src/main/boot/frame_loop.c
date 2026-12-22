@@ -94,6 +94,7 @@ int (*g_BootMovieSkipConfirm)(void);
 static int s_skip_prologue;
 
 void Boot_RequestPrologueSkip(void) { s_skip_prologue = 1; }
+int g_BootSkipIntro;
 void (*g_BootSceneStarted)(void);
 int (*g_BootTestSave)(void);
 

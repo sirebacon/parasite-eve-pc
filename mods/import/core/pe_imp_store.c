@@ -1,7 +1,7 @@
 /* The disc-backed catalog and on-demand loader (with legacy extracted-store fallback).
  *
  *   <root>/<game>/discs.json    {"<disc label>": "<full path to disc image or rofs1.dat>"}
- *   <root>/<game>/sources.json  {"<sha256>": {"platform", "reader", "reader_version", "schema", "items": [...]}}
+ *   <root>/<game>/sources.json  {"<sha256>/<reader>": {"platform", "reader", "reader_version", "schema", "items": [...]}}
  *   <root>/<game>/catalog.json  {"<game>:<id>": {"name", "type", "tags", "sources": [...]}}
  *
  * Scanning indexes each disc into those three small JSON files without copying or unpacking asset
@@ -10,6 +10,7 @@
  * cache for hot room/sound lookups). Pre-existing extracted <root>/<game>/<sha>/<dir> folders
  * remain supported as a transparent fallback.
  */
+#include "../../host/pe_file_io.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,10 +20,8 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#define MKDIR(p) _mkdir(p)
 #else
 #include <sys/stat.h>
-#define MKDIR(p) mkdir(p, 0755)
 #endif
 
 #include "pe_imp_disc_pool.h"
@@ -42,16 +41,16 @@ int pe_imp_mkdirs(const char *path) {
         if (*s != '/' && *s != '\\') continue;
         char c = *s;
         *s = 0;
-        if (!(s > p && s[-1] == ':')) MKDIR(p);
+        if (!(s > p && s[-1] == ':')) pe_file_mkdir(p);
         *s = c;
     }
-    MKDIR(p);
+    pe_file_mkdir(p);
     FILE *probe;
     char test[PE_IMP_PATH_MAX];
     snprintf(test, sizeof test, "%s/.probe", p);
-    if (!(probe = fopen(test, "wb"))) return -1;
+    if (!(probe = pe_file_open(test, "wb"))) return -1;
     fclose(probe);
-    remove(test);
+    pe_file_remove(test);
     return 0;
 }
 
@@ -171,13 +170,22 @@ static void sink_free(PeImpSink *s) {
 static int replace_file(const char *from, const char *to) {
 #ifdef _WIN32
     for (int tries = 0; tries < 100; tries++) {
-        if (MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return 0;
+        if (pe_profile_replace(from, to)) return 0;
         Sleep(20);
     }
     return -1;
 #else
-    return rename(from, to);
+    return pe_profile_replace(from, to) ? 0 : -1;
 #endif
+}
+
+/* Closes a finished temporary file and puts it in place; on failure the old file stays. */
+static int publish_file(FILE *f, const char *tmp, const char *path) {
+    int flushed = pe_profile_flush(f);
+    int closed = fclose(f);
+    if (flushed && !closed && !replace_file(tmp, path)) return 0;
+    pe_file_remove(tmp);
+    return -1;
 }
 
 static uint32_t str_hash(const char *s) {
@@ -232,7 +240,7 @@ static void discmap_load(DiscMap *m, const char *path) {
 static int discmap_save(const DiscMap *m, const char *path) {
     char tmp[PE_IMP_PATH_MAX];
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "wb");
+    FILE *f = pe_file_open(tmp, "wb");
     if (!f) return -1;
     fputs("{\n", f);
     for (int i = 0; i < m->n; i++) {
@@ -242,11 +250,13 @@ static int discmap_save(const DiscMap *m, const char *path) {
         pj_write_string(f, m->d[i].file);
     }
     fputs(m->n ? "\n}\n" : "}\n", f);
-    if (fclose(f)) return -1;
-    return replace_file(tmp, path);
+    return publish_file(f, tmp, path);
 }
 
-/* ---- lightweight scanned-source index: <root>/<game>/sources.json ---- */
+/* ---- lightweight scanned-source index: <root>/<game>/sources.json ----
+ * One record per file and reader: several readers can read the same file (an RE room's logic, objects, pictures
+ * and animations), and each has items of its own. Stores written before that have one record per file, under its
+ * hash alone; it still counts for the reader it names. */
 typedef struct { char id[PE_IMP_ID_MAX], name[PE_IMP_NAME_MAX], type[16], dir[8]; } SrcItem;
 typedef struct {
     char sha[65], platform[16], reader[32];
@@ -276,18 +286,22 @@ static void srcidx_hash_build(SourceIndex *si) {
     if (h) for (int i = 0; i < si->n; i++) srcidx_hash_put(si, i);
 }
 
-static SrcMeta *srcidx_find(SourceIndex *si, const char *sha) {
+static int srcidx_is(const SrcMeta *m, const char *sha, const char *platform, const char *reader) {
+    return !strcmp(m->sha, sha) && !strcmp(m->reader, reader) && !strcmp(m->platform, platform);
+}
+
+static SrcMeta *srcidx_find(SourceIndex *si, const char *sha, const char *platform, const char *reader) {
     if (!si->hash) {
-        for (int i = 0; i < si->n; i++) if (!strcmp(si->m[i].sha, sha)) return &si->m[i];
+        for (int i = 0; i < si->n; i++) if (srcidx_is(&si->m[i], sha, platform, reader)) return &si->m[i];
         return NULL;
     }
     for (uint32_t k = str_hash(sha) & (uint32_t)(si->hcap - 1); si->hash[k]; k = (k + 1) & (uint32_t)(si->hcap - 1))
-        if (!strcmp(si->m[si->hash[k] - 1].sha, sha)) return &si->m[si->hash[k] - 1];
+        if (srcidx_is(&si->m[si->hash[k] - 1], sha, platform, reader)) return &si->m[si->hash[k] - 1];
     return NULL;
 }
 
-static SrcMeta *srcidx_upsert(SourceIndex *si, const char *sha) {
-    SrcMeta *m = srcidx_find(si, sha);
+static SrcMeta *srcidx_upsert(SourceIndex *si, const char *sha, const char *platform, const char *reader) {
+    SrcMeta *m = srcidx_find(si, sha, platform, reader);
     if (m) { free(m->items); m->items = NULL; m->nitems = 0; return m; }
     if (si->n == si->cap) {
         int cap = si->cap ? si->cap * 2 : 64;
@@ -298,6 +312,8 @@ static SrcMeta *srcidx_upsert(SourceIndex *si, const char *sha) {
     m = &si->m[si->n++];
     memset(m, 0, sizeof *m);
     snprintf(m->sha, sizeof m->sha, "%s", sha);
+    snprintf(m->platform, sizeof m->platform, "%s", platform);
+    snprintf(m->reader, sizeof m->reader, "%s", reader);
     if (!si->hash || si->n * 2 + 2 > si->hcap) srcidx_hash_build(si);
     else srcidx_hash_put(si, si->n - 1);
     return m;
@@ -308,11 +324,11 @@ static void srcidx_load(SourceIndex *si, const char *path) {
     PjNode *root = pj_load(path, NULL, 0);
     if (!root || root->kind != PJ_OBJECT) { pj_free(root); return; }
     for (const PjNode *x = root->child; x; x = x->next) {
-        if (!x->key || strlen(x->key) != 64 || x->kind != PJ_OBJECT) continue;
-        SrcMeta *m = srcidx_upsert(si, x->key);
+        if (!x->key || strlen(x->key) < 64 || (x->key[64] && x->key[64] != '/') || x->kind != PJ_OBJECT) continue;
+        char sha[65];
+        snprintf(sha, sizeof sha, "%.64s", x->key);
+        SrcMeta *m = srcidx_upsert(si, sha, pj_str(pj_get(x, "platform"), ""), pj_str(pj_get(x, "reader"), ""));
         if (!m) break;
-        snprintf(m->platform, sizeof m->platform, "%s", pj_str(pj_get(x, "platform"), ""));
-        snprintf(m->reader, sizeof m->reader, "%s", pj_str(pj_get(x, "reader"), ""));
         m->reader_version = (uint32_t)pj_int(pj_get(x, "reader_version"), 0);
         m->schema = (uint32_t)pj_int(pj_get(x, "schema"), 0);
         const PjNode *arr = pj_get(x, "items");
@@ -336,13 +352,15 @@ static void srcidx_load(SourceIndex *si, const char *path) {
 static int srcidx_save(const SourceIndex *si, const char *path) {
     char tmp[PE_IMP_PATH_MAX];
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "wb");
+    FILE *f = pe_file_open(tmp, "wb");
     if (!f) return -1;
     fputs("{\n", f);
     for (int i = 0; i < si->n; i++) {
         const SrcMeta *m = &si->m[i];
         fputs(i ? ",\n " : " ", f);
-        pj_write_string(f, m->sha);
+        char key[sizeof m->sha + sizeof m->reader];
+        snprintf(key, sizeof key, "%s/%s", m->sha, m->reader);
+        pj_write_string(f, key);
         fputs(": {\"platform\": ", f), pj_write_string(f, m->platform);
         fputs(", \"reader\": ", f), pj_write_string(f, m->reader);
         fprintf(f, ", \"reader_version\": %u, \"schema\": %u, \"items\": [", m->reader_version, m->schema);
@@ -355,8 +373,7 @@ static int srcidx_save(const SourceIndex *si, const char *path) {
         fputs("]}", f);
     }
     fputs(si->n ? "\n}\n" : "}\n", f);
-    if (fclose(f)) return -1;
-    return replace_file(tmp, path);
+    return publish_file(f, tmp, path);
 }
 
 /* ---- the catalog, in memory ---- */
@@ -480,7 +497,7 @@ unsigned pe_imp_catalog_changes(void) { return s_catalog_saves; }
 static int cat_save(Catalog *c, const char *path) {
     char tmp[PE_IMP_PATH_MAX];
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "wb");
+    FILE *f = pe_file_open(tmp, "wb");
     if (!f) return -1;
     cat_sort(c);
     fputs("{\n", f);
@@ -506,8 +523,7 @@ static int cat_save(Catalog *c, const char *path) {
         fputs("]}", f);
     }
     fputs(first ? "}\n" : "\n}\n", f);
-    if (fclose(f)) return -1;
-    if (replace_file(tmp, path)) return -1;
+    if (publish_file(f, tmp, path)) return -1;
     s_catalog_saves++;
     return 0;
 }
@@ -601,16 +617,14 @@ static void note_meta_items(Catalog *c, const PeImpReader *rd, const char *image
 }
 
 static int srcidx_cache_match(const SourceIndex *si, const PeImpReader *rd, const char *sha) {
-    const SrcMeta *m = srcidx_find((SourceIndex *)si, sha);
-    return m && !strcmp(m->reader, rd->format) && !strcmp(m->platform, rd->platform) &&
-           m->reader_version == rd->version && m->schema == schema_stamp(rd->produces);
+    const SrcMeta *m = srcidx_find((SourceIndex *)si, sha, rd->platform, rd->format);
+    return m && m->reader_version == rd->version && m->schema == schema_stamp(rd->produces);
 }
 
 static int index_cached_hit(Catalog *c, SourceIndex *si, const PeImpReader *rd, const char *image,
                             const char *path, const char *sha) {
-    SrcMeta *m = srcidx_find(si, sha);
-    if (!m || strcmp(m->reader, rd->format) != 0 || strcmp(m->platform, rd->platform) != 0 ||
-        m->reader_version != rd->version || m->schema != schema_stamp(rd->produces))
+    SrcMeta *m = srcidx_find(si, sha, rd->platform, rd->format);
+    if (!m || m->reader_version != rd->version || m->schema != schema_stamp(rd->produces))
         return 0;
     note_meta_items(c, rd, image, path, m);
     return 1;
@@ -1129,15 +1143,13 @@ static int scan_disc(const char *root, const char *image, const char *game, cons
                         free(res->items);
                         res->items = NULL;
                     } else {
-                        SrcMeta *m = srcidx_upsert(&si, res->sha);
+                        SrcMeta *m = srcidx_upsert(&si, res->sha, rd->platform, rd->format);
                         if (!m) {
                             out->refused++;
                             snprintf(out->last_error, sizeof out->last_error, "%s: out of memory", path);
                             free(res->items);
                             res->items = NULL;
                         } else {
-                            snprintf(m->platform, sizeof m->platform, "%s", rd->platform);
-                            snprintf(m->reader, sizeof m->reader, "%s", rd->format);
                             m->reader_version = rd->version;
                             m->schema = schema_stamp(rd->produces);
                             m->nitems = res->nitems;

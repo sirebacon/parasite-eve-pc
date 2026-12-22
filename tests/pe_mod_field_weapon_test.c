@@ -217,13 +217,17 @@ static void test_opera_scene_weapon(void) {
     s_prepared = 1;
     s_aim_animation = &dress_aim;
 
-    /* Switched off, as shipped: no texture is asked for. */
-    assert(!s_cutscene_enabled);
-    pe_prepare_rifle(NULL, NULL);
-    assert(!s_tex_made && !s_opera_ready);
+    /* Off and Unarmed keep the game's own prop: no texture is asked for. */
+    assert(s_mode == PE_FIELD_WEAPON_EQUIPPED);
+    for (int mode = 0; mode < PE_FIELD_WEAPON_MODES; ++mode) {
+        if (mode == PE_FIELD_WEAPON_EQUIPPED) continue;
+        s_mode = mode;
+        pe_prepare_rifle(NULL, NULL);
+        assert(!s_tex_made && !s_opera_ready && !pe_opera_context());
+    }
 
     /* Every two-handed gun, in the dress, the T-shirt and a character costume with poses of its own. */
-    s_cutscene_enabled = 1;
+    s_mode = PE_FIELD_WEAPON_EQUIPPED;
     int made = 0;
     for (int kind = 2; kind <= 6; ++kind)
         for (int look = 0; look < 3; ++look) {
@@ -311,7 +315,6 @@ static void test_opera_scene_weapon(void) {
     pe_prepare_rifle(NULL, NULL);
     assert(s_opera_ready == -1 && s_tex_made == made + 1 && !s_tex_live);
     pe_retry_rifle(NULL, NULL);
-    s_cutscene_enabled = 0;
     g_SceneDispatchToken = 0;
     s_aim_animation = NULL;
 }
@@ -372,17 +375,32 @@ int main(void) {
     aya.mode = 23; aya.anim.parts.integer = 4;
     assert(pe_field_carry_pose(&aya.render_object, NULL) == 1 && s_last_pose_frame == 6);
 
-    /* 3. Interact / Pause menu / Room change -> returning to idle (mode 21) restores carry pose immediately. */
+    /* 3. Issue #366: talking, opening things, the menu and room changes take control away while Aya
+     *    keeps her idle: pose and prop hold through them (the stock pistol, or an empty hand in
+     *    safe areas where move lock bit 1 is set, showed instead). */
     aya.mode = 21;
-    g_FieldMoveLock = 1; /* interacting */
+    for (int safe = 0; safe <= 2; safe += 2) {
+        g_FieldMoveLock = safe | 1; /* interacting: a script locks her */
+        for (int free_field = 1; free_field >= 0; --free_field) {
+            s_free_field = free_field; /* 0: dialogue, the menu, a room change */
+            s_draw_calls = 0;
+            assert(pe_field_carry_pose(&aya.render_object, NULL) == 1 && s_last_pose_frame == 0);
+            assert(pe_draw_rifle(&aya.render_object, NULL) == 1 && s_draw_calls == 1);
+        }
+    }
+    /* A pose a script gives her (a cutscene, mode 31) keeps the game's own prop. */
+    aya.mode = 31;
     assert(pe_field_carry_pose(&aya.render_object, NULL) == 0);
+    assert(pe_draw_rifle(&aya.render_object, NULL) == 0);
+    aya.mode = 21;
     g_FieldMoveLock = 0;
-    assert(pe_field_carry_pose(&aya.render_object, NULL) == 1 && s_last_pose_frame == 0);
-
-    s_free_field = 0; /* Pause menu open */
-    assert(pe_field_carry_pose(&aya.render_object, NULL) == 0);
     s_free_field = 1;
-    assert(pe_field_carry_pose(&aya.render_object, NULL) == 1 && s_last_pose_frame == 0);
+    /* Battle entry streams over the field: no carry pose there. */
+    g_GameState.memcard_init_phase = 0x37;
+    s_free_field = 0;
+    assert(pe_field_carry_pose(&aya.render_object, NULL) == 0);
+    g_GameState.memcard_init_phase = 0;
+    s_free_field = 1;
 
     pe_retry_rifle(NULL, NULL); /* room transition */
     assert(pe_field_carry_pose(&aya.render_object, NULL) == 1 && s_last_pose_frame == 0);
@@ -415,11 +433,20 @@ int main(void) {
     assert(pe_draw_rifle(&aya.render_object, NULL) == 0);
     g_GameStateFlags = 0;
     s_free_field = 0;
+    g_FieldMoveLock = 1;
+    aya.mode = 31;
     assert(pe_draw_rifle(&aya.render_object, NULL) == 0);
-    s_free_field = 1;
+    /* Interactions, the menu and room changes keep her unarmed. */
+    aya.mode = 21;
+    s_draw_calls = 0;
+    assert(pe_draw_rifle(&aya.render_object, NULL) == 1 && s_draw_calls == 0);
 
     /* 6. Off (vanilla) mode: neither pose nor draw hooks intervene. */
     s_mode = PE_FIELD_WEAPON_VANILLA;
+    assert(pe_field_carry_pose(&aya.render_object, NULL) == 0);
+    assert(pe_draw_rifle(&aya.render_object, NULL) == 0);
+    s_free_field = 1;
+    g_FieldMoveLock = 0;
     assert(pe_field_carry_pose(&aya.render_object, NULL) == 0);
     assert(pe_draw_rifle(&aya.render_object, NULL) == 0);
 

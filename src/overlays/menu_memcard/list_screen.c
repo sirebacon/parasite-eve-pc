@@ -290,6 +290,7 @@ s32 MenuCard_RunListScreen(void) {
     s32 initialPage;
     s32 waitFrames;
     s32 result;
+    s32 skipIntro;
     s32 loaded = 0;
     s32 groupsRemaining;
     u32 rgb0;
@@ -313,6 +314,7 @@ s32 MenuCard_RunListScreen(void) {
     g_RenderOtBufferBaseAlt[0] = (u8 *)g_MemcardScreenStorage[1].ordering;
     Draw_SetPresentEnabled(1);
     result = -1;
+    skipIntro = g_BootSkipIntro;
     do {
         MemCard_SetDialogActive(1);
         MemCard_InitState();
@@ -345,12 +347,14 @@ s32 MenuCard_RunListScreen(void) {
         /* The publisher logo (image 8) is the USA release's; the Japanese title has none. */
         if (g_LogoFadePlayed == 0 && !PE_JAPAN) {
             g_LogoFadePlayed = 1;
-            MenuCard_ShowLogoFade();
+            if (!skipIntro) {
+                MenuCard_ShowLogoFade();
+            }
         }
         if (titleMode != 0) {
             PeHookTitleUi titlePre = {.stage = 0, .title_mode = titleMode};
             PE_HOOK(PE_HOOK_TITLE_UI, &titlePre);
-            if (!titlePre.skip_intro_video && MenuCard_PlayVideo(1) != 0) {
+            if (!skipIntro && !titlePre.skip_intro_video && MenuCard_PlayVideo(1) != 0) {
                 waitFrames = 0;
                 do {
                     waitFrames += 1;
@@ -358,6 +362,7 @@ s32 MenuCard_RunListScreen(void) {
                     VSync(0);
                 } while (waitFrames < 0x3C);
             }
+            skipIntro = 0; /* an idle title plays the movie as before */
             /* The native movie restores the game's 15-bit/224-line pages.
              * This screen still composites authored RGB24 images in its own
              * two 240-line pages, as configured before the movie above. */
