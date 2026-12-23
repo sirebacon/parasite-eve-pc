@@ -17,6 +17,7 @@
 #include "pe_imp_internal.h"
 #include "pe_imp_pe.h"
 #include "pe_skin_build.h"
+#include "pe_skin_hd_check.h"
 #include "pe_src_re2.h"
 
 #ifndef PE_SOURCE_DIR
@@ -116,13 +117,20 @@ static void build_everyone(PeImpPe *pe, const char *store, const int16_t (*norma
     static const char *const big[] = {"re2:enemy/em46", "re2:enemy/em59", "re2:enemy/em59-cdemd3", "re2:enemy/em5a"};
     PeImpAsset *a = NULL;
     const int n = pe_imp_catalog_assets(store, "re2", &a);
-    int people = 0, two = 0, tofu = 0;
+    int people = 0, two = 0, tofu = 0, hd = 0;
     for (int i = 0; i < n; i++) {
         PeImpModel m;
         PeImpFitInfo fit;
         char why[300] = "";
         if (strcmp(a[i].type, "Model") || pe_imp_fit(store, a[i].id, PE_IMP_USE_COSTUME, &m, &fit, why, sizeof why)) continue;
         people++;
+        long wrong;
+        double off;
+        const long texels = hd_check_model(&m, 1, &wrong, &off);       /* its costume in HD, from its own columns */
+        if (texels <= 0 || wrong || off > 12) {
+            fprintf(stderr, "%s in HD: %ld texels, %ld wrong, %.1f from the costume's colours\n", a[i].id, texels, wrong, off);
+            s_fail = 1;
+        } else hd++;
         for (int own = 0; own < 2; own++) {
             const PeSkinFitOptions opt = {.proportions = 1, .bind = 1, .width = 1, .clearance = PE_SKIN_WIDTH_LOOSE};
             PeSkinOut o;
@@ -135,6 +143,10 @@ static void build_everyone(PeImpPe *pe, const char *store, const int16_t (*norma
             }
             two += costume_pages(&o) == 2;
             for (size_t b = 0; b < sizeof big / sizeof *big; b++) if (!strcmp(a[i].id, big[b])) CHECK(costume_pages(&o) == 2);
+            int rects;
+            PeSkinHdRect *r = pe_skin_hd_read(o.meta.b, o.meta.n, costume_pages(&o), &rects);
+            CHECK(r != NULL);
+            free(r);
             tofu += strstr(a[i].id, "tofu") != NULL;             /* no foot: the rig says which way they face */
             pe_skin_files_free(&o);
         }
@@ -181,7 +193,7 @@ int main(void) {
             static const char *days[8] = {"day1.bin", "day2.bin", "day3.bin", "day4.bin", "day5.bin", "day6.bin", "day7.bin", "day8.bin"};
             compare(ref, "model.bin", &a.model, 1);
             for (int d = 0; d < 8; d++) compare(ref, days[d], &a.day[d], 1);
-            compare(ref, "meta.bin", &a.meta, 1);
+            { PeImpBuf m = a.meta; m.n = 8; compare(ref, "meta.bin", &m, 1); }       /* then ours adds where its texels came from */
             compare(ref, "rooms.bin", &a.rooms, 0);
             compare_rooms(ref, &a.rooms);
             compare(ref, "texture.bin", &a.texture, 0);

@@ -120,7 +120,7 @@ set(pe_import_world_sources
 # Tests link everything; the game links the world half only with PE_IMPORT_WORLD.
 set(pe_import_sources ${pe_import_core_sources} ${pe_import_model_sources} ${pe_import_world_sources} ${pe_import_pe1_sources})
 # The costume packer and its fitting stages (pe1_skin_fit.h): everything that builds a costume links these.
-set(pe_skin_packer_sources pe_wardrobe/pe_skin_quant.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c
+set(pe_skin_packer_sources pe_wardrobe/pe_skin_quant.c pe_wardrobe/pe_skin_hd.c pe_wardrobe/adapters/pe1/pe1_skin_packer.c
     pe_wardrobe/adapters/pe1/pe1_skin_place.c pe_wardrobe/adapters/pe1/pe1_skin_limbs.c
     pe_wardrobe/adapters/pe1/pe1_skin_joints.c pe_wardrobe/adapters/pe1/pe1_skin_width.c
     pe_wardrobe/adapters/pe1/pe1_anim_check.c)
@@ -1041,6 +1041,8 @@ if(BUILD_TESTING)
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/world/pe_src_re2_objects.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c
         pe_src_re3/pe_src_re3_pld.c pe_src_re3/pe_src_re3_emd.c pe_src_re3/world/pe_src_re3_objects.c pe_src_re3/pe_src_re3_md2.c)
     target_include_directories(test-mod-model-audit PRIVATE import/core pe_src_re1 pe_src_re2 pe_src_re3)
+    pe_feature_test(skin-hd ${PROJECT_SOURCE_DIR}/tests/pe_skin_hd_test.c pe_wardrobe/pe_skin_hd.c pe_wardrobe/pe_skin_quant.c)
+    target_include_directories(test-mod-skin-hd PRIVATE import/core pe_wardrobe)
     # The skins builder against tools/re2-skin's output: needs PE_TEST_DISC and PE_TEST_RE2_DISC.
     pe_feature_test(skin-build ${PROJECT_SOURCE_DIR}/tests/pe_mod_skin_build_test.c ${pe_import_sources}
         pe_src_re2/pe_src_re2_pld.c pe_src_re2/pe_src_re2_emd.c pe_src_re2/world/pe_src_re2_rbj.c pe_src_re2/pe_src_re2_moves.c

@@ -4702,7 +4702,7 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_target.c",
-      "sha256": "5676ec59ba29b3a894480b718e229ba771ad05f5e640b33933ef2a041adc156a"
+      "sha256": "ca9fce6c90263deea718261788b93f68234f12d39ebab5d29f79410389fa645d"
     },
     {
       "path": "mods/pe_import/pe_import.c",
@@ -5294,7 +5294,7 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_packer.c",
-      "sha256": "0da84a1b685c216b4ad8dde53aad10912f7bceeb299024152b6d957594112c3b"
+      "sha256": "d70e58f6b2497393ea39edb003e32170208e64fc424f00b8637f2ff16e97d21e"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_rows.h",

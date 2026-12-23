@@ -15,6 +15,7 @@
  *   5. rooms.bin: the rows rooms install for Aya's 31- and 23-part skeletons, retarget to 29. */
 #include "pe1_skin_fit.h"
 #include "pe1_anim_check.h"
+#include "../../pe_skin_hd.h"
 #include "../../pe_skin_quant.h"
 #include "pe1_wardrobe_adapter.h"
 #include "../../../host/pe_skin_pages.h"
@@ -786,9 +787,16 @@ int pe_skin_build_with(PeImpPe *pe, const PeImpModel *src, const PeImpRig *guest
         if (bad) FAIL("a day's rows could not be read");
     }
     if (write_texture(pe, words, pal, &out->texture) || append_pages(&out->texture, words, pal, pages)) FAIL("Aya's texture could not be rewritten");
-    out->meta.b = malloc(8), out->meta.n = 8;
-    if (!out->meta.b) FAIL("out of memory");
-    memcpy(out->meta.b, "PEMT\x12\0\0\0", 8);
+    {                                                                 /* the gun's part, then where its texels came from */
+        size_t more;
+        uint8_t *hd = pe_skin_hd_record(fs, nf, &more);
+        if (!hd && more) FAIL("out of memory");
+        out->meta.b = malloc(8 + more), out->meta.n = (uint32_t)(8 + more);
+        if (out->meta.b) memcpy(out->meta.b, "PEMT\x12\0\0\0", 8);
+        if (out->meta.b && hd) memcpy(out->meta.b + 8, hd, more);
+        free(hd);
+        if (!out->meta.b) FAIL("out of memory");
+    }
     {
         PeImpMd md_new;
         uint32_t off, tr;
