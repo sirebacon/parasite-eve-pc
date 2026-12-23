@@ -68,6 +68,17 @@ static void pe_blend(PeSurface *s, int x, int y, PeColor c, float coverage) {
     p[3] = (uint8_t)(a * 255.0f + p[3] * keep + 0.5f);
 }
 
+/* Integer-aligned panel strips have full coverage at every pixel center. */
+void pe_ui_fill_rect(PeSurface *s, int x, int y, int w, int h, PeColor c) {
+    if (w <= 0 || h <= 0 || c.a <= 0.0f) return;
+    const int64_t right = (int64_t)x + w, bottom = (int64_t)y + h;
+    const int x1 = right < s->w ? (int)right : s->w;
+    const int y1 = bottom < s->h - 1 ? (int)bottom : s->h - 1;
+    for (int iy = y < 0 ? 0 : y; iy < y1; ++iy)
+        for (int ix = x < 0 ? 0 : x; ix < x1; ++ix)
+            pe_blend(s, ix, iy, c, 1.0f);
+}
+
 void pe_ui_fill_round_rect(PeSurface *s, float x, float y, float w, float h, float r, PeColor c) {
     int ix, iy;
     for (iy = (int)floorf(y) - 1; iy < (int)ceilf(y + h) + 1; iy++) {
@@ -78,6 +89,25 @@ void pe_ui_fill_round_rect(PeSurface *s, float x, float y, float w, float h, flo
             const float inside = qx > qy ? qx : qy;
             const float d = sqrtf(ox * ox + oy * oy) + (inside < 0.0f ? inside : 0.0f) - r;
             pe_blend(s, ix, iy, c, pe_clamp01(0.5f - d));
+        }
+    }
+}
+
+void pe_ui_draw_image(PeSurface *s, float x, float y, float w, float h, const uint8_t *rgba, int iw, int ih) {
+    enum { SUB = 4 };                                   /* samples a pixel, each way */
+    if (!rgba || iw <= 0 || ih <= 0 || !(w > 0.0f) || !(h > 0.0f)) return;
+    for (int iy = (int)floorf(y); iy < (int)ceilf(y + h); iy++) {
+        for (int ix = (int)floorf(x); ix < (int)ceilf(x + w); ix++) {
+            float r = 0.0f, g = 0.0f, b = 0.0f, a = 0.0f;
+            for (int k = 0; k < SUB * SUB; k++) {
+                const float u = ((float)ix + ((float)(k % SUB) + 0.5f) / SUB - x) / w;
+                const float v = ((float)iy + ((float)(k / SUB) + 0.5f) / SUB - y) / h;
+                if (u < 0.0f || u >= 1.0f || v < 0.0f || v >= 1.0f) continue;
+                const uint8_t *p = rgba + 4 * ((size_t)(v * (float)ih) * (size_t)iw + (size_t)(u * (float)iw));
+                const float pa = p[3] / 255.0f;
+                r += p[0] / 255.0f * pa, g += p[1] / 255.0f * pa, b += p[2] / 255.0f * pa, a += pa;
+            }
+            if (a > 0.0f) pe_blend(s, ix, iy, (PeColor){r / a, g / a, b / a, 1.0f}, a / (SUB * SUB));
         }
     }
 }

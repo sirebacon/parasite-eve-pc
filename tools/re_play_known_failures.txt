@@ -1,0 +1,2 @@
+# RE-Play CTests known to fail, one per line: the test's name, then why. tools/re_play_preflight.py
+# lets these fail and reports any of them that passes, so take a line out the day its test is fixed.

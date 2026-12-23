@@ -26,7 +26,11 @@ int pe_ui_font_ready(void);
 int pe_ui_surface_begin(PeSurface *s, int w, int h);
 void pe_ui_surface_finish(PeSurface *s);            /* sets the solid texel */
 void pe_ui_surface_free(PeSurface *s);
+void pe_ui_fill_rect(PeSurface *s, int x, int y, int w, int h, PeColor c);
 void pe_ui_fill_round_rect(PeSurface *s, float x, float y, float w, float h, float r, PeColor c);
+/* An RGBA picture stretched to w x h: each pixel the average of what it covers, so it stays sharp when
+ * enlarged and smooth when reduced. */
+void pe_ui_draw_image(PeSurface *s, float x, float y, float w, float h, const uint8_t *rgba, int iw, int ih);
 float pe_ui_text_width(const char *text, float em);
 void pe_ui_draw_text(PeSurface *s, float x, float baseline, float em, const char *text, PeColor c, PeAlign align);
 
@@ -37,5 +41,13 @@ int pe_ui_gpu_window_size(int *w, int *h);          /* pixels; 0 if no window */
 /* Show `s` at (x, y) in window pixels, the rest of the screen dimmed by `dim` (0..1). */
 int pe_ui_gpu_show(const PeSurface *s, int x, int y, float dim);
 void pe_ui_gpu_hide(void);
+/* A top-right game HUD image, composited below modal UI. Returns 0 when unavailable. */
+int pe_ui_gpu_show_hud(const uint8_t *rgba, int w, int h, float aspect);
+int pe_ui_gpu_hud_visible(void);
+void pe_ui_gpu_hide_hud(void);
+/* A subtitle image, `w` x `h` window pixels, centred `up` pixels above the window's bottom, below modal UI.
+ * It takes no input. 0 when unavailable. */
+int pe_ui_gpu_show_caption(const uint8_t *rgba, int w, int h, int up);
+void pe_ui_gpu_hide_caption(void);
 
 #endif

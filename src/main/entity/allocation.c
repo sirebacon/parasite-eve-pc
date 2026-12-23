@@ -8,6 +8,7 @@
 #include "pe1/entity_frame_update.h"
 #include "pe1/render_buffers.h"
 #include "pe1/script_node.h"
+#include <string.h>
 
 /* MIPS word arithmetic wraps before signed comparisons and shifts. */
 static s32 signed_word(u32 value)
@@ -224,7 +225,11 @@ void Scene_UpdateEntityPositions(void)
 }
 
 
+/* The native blocks after the original sixteen (see entity_allocation.h). */
+static _Alignas(16) u8 entity_overflow[(ENTITY_ALLOCATION_SLOTS - ENTITY_ALLOCATION_ORIGINAL_SLOTS) * ENTITY_ALLOCATION_BLOCK_SIZE];
+
 void *Entity_AllocBlock(u32 size) {
+    if (size > ENTITY_ALLOCATION_LARGEST) return NULL;
 #if PE_NATIVE_STATE_CPU_COMPONENTS
     void *restored=0;int prepared=PeStateActor_ConsumeAllocation(size,&restored);
     if(prepared)return prepared>0?restored:0;
@@ -238,25 +243,27 @@ void *Entity_AllocBlock(u32 size) {
     s32 free;
     u32 used;
 
-    blocks = 8;
+    blocks = 16;
     if (size <= ENTITY_ALLOCATION_BLOCK_SIZE) {
         blocks = 1;
     } else if (size <= ENTITY_ALLOCATION_BLOCK_SIZE * 2) {
         blocks = 2;
     } else if (size <= ENTITY_ALLOCATION_BLOCK_SIZE * 4) {
         blocks = 4;
+    } else if (size <= ENTITY_ALLOCATION_BLOCK_SIZE * 8) {
+        blocks = 8;
     }
-    slot = 0;
+    slot = blocks == 16 ? ENTITY_ALLOCATION_ORIGINAL_SLOTS : 0;
     count = blocks & 0xFF;
     scratch = g_RenderScratchBufferBase[0];
     if (!scratch) return 0;
-    while (slot < 0x10U) {
+    while (slot < ENTITY_ALLOCATION_SLOTS) {
         offset = slot;
         if (g_EntityAllocationTable[slot].address == 0) {
             free = 1;
             if (slot < slot + count) {
                 end = blocks + slot;
-                if (end > 16) return 0;
+                if (end > ENTITY_ALLOCATION_SLOTS) return 0;
                 do {
                     EntityAllocationBlock *run = &g_EntityAllocationTable[offset];
                     if (run->address != 0) {
@@ -271,7 +278,11 @@ void *Entity_AllocBlock(u32 size) {
                 uintptr_t address;
 
                 g_EntityAllocationTable[slot].blockCount = count;
-                address = (uintptr_t)(scratch + slot * ENTITY_ALLOCATION_BLOCK_SIZE);
+                /* runs are aligned to their size (16 at most), so none crosses from the original sixteen into the overflow */
+                if (slot < ENTITY_ALLOCATION_ORIGINAL_SLOTS)
+                    address = (uintptr_t)(scratch + slot * ENTITY_ALLOCATION_BLOCK_SIZE);
+                else
+                    address = (uintptr_t)(entity_overflow + (slot - ENTITY_ALLOCATION_ORIGINAL_SLOTS) * ENTITY_ALLOCATION_BLOCK_SIZE);
                 g_EntityAllocationTable[slot].address = address;
 #if PE_NATIVE_STATE_CPU_COMPONENTS
                 PeStateResource_Changed();
@@ -294,7 +305,7 @@ void Entity_FreeAllocationBlock(uintptr_t arg0) {
     int i;
 
     i = 0;
-    while ((unsigned int)(i & 0xFF) < 0x10U) {
+    while ((unsigned int)(i & 0xFF) < ENTITY_ALLOCATION_SLOTS) {
         if (g_EntityAllocationTable[i & 0xFF].address == arg0) {
             g_EntityAllocationTable[i & 0xFF].address = 0;
 #if PE_NATIVE_STATE_CPU_COMPONENTS
@@ -304,4 +315,27 @@ void Entity_FreeAllocationBlock(uintptr_t arg0) {
         }
         i++;
     }
+}
+
+int Entity_FitModelAllocation(FieldActor *actor, const RenderObjectHeader *model) {
+    const u32 need = Entity_ModelAllocationSize(model, 1);
+    const uintptr_t old = actor->allocation_block;
+    void *block;
+    int i;
+
+    for (i = 0; i < ENTITY_ALLOCATION_SLOTS; ++i) {
+        if (old && g_EntityAllocationTable[i].address == old &&
+            need <= g_EntityAllocationTable[i].blockCount * ENTITY_ALLOCATION_BLOCK_SIZE)
+            return 1;
+    }
+    block = Entity_AllocBlock(need);
+    if (!block) return 0;
+    if (old) {
+        memcpy(block, (const void *)old, 2 * sizeof(RenderShadowQuad));
+        Entity_FreeAllocationBlock(old);
+    } else {
+        memset(block, 0, 2 * sizeof(RenderShadowQuad));
+    }
+    actor->allocation_block = (uintptr_t)block;
+    return 1;
 }

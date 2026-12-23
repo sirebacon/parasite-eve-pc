@@ -588,6 +588,16 @@ int Script_InitEntityMoveState(int **unused) {
     return 1;
 }
 
+/* The power of an actor's attack, as its script sets it (a mod may change it). */
+static int Script_EnemyPower(int power) {
+#ifdef PE_MODS
+    PeHookEnemyPower hook = { g_CurrentEntity, power };
+    PE_HOOK(PE_HOOK_ENEMY_POWER, &hook);
+    power = hook.power;
+#endif
+    return power;
+}
+
 int Script_SetEntityAnim12Args(int **arg0) {
     Script_SetObjAnimEntry12(
         (ScriptAnimObj *)g_CurrentEntity,
@@ -595,7 +605,7 @@ int Script_SetEntityAnim12Args(int **arg0) {
         (u8)*arg0[1],
         (u8)*arg0[2],
         (u8)*arg0[3],
-        (u16)*arg0[4],
+        (u16)Script_EnemyPower(*arg0[4]),
         (s8)*arg0[5],
         (s8)*arg0[6],
         (s8)*arg0[7],
@@ -612,7 +622,7 @@ int Script_SetEntityAnim5Args(int **arg0) {
         (u8)*arg0[1],
         (u8)*arg0[2],
         (u8)*arg0[3],
-        (u16)*arg0[4]);
+        (u16)Script_EnemyPower(*arg0[4]));
     return 1;
 }
 
@@ -1581,6 +1591,25 @@ int Entity_CallAction(int **arg0)
     xSlot = &args[0];
     base = current->script_base;
     polygonOffset = (s32)((u32)polygonOffset << 1);
+#if PE_MODS
+    if ((g_GameStateFlags & 2) && current != g_PlayerEntity) {
+        PeHookBattleScriptWaypoint waypoint = {current, (const unsigned char *)g_ScriptCursor,
+                                               **xSlot, *args[1], 0};
+        if (PE_HOOK(PE_HOOK_BATTLE_SCRIPT_WAYPOINT, &waypoint) &&
+            (waypoint.x != **xSlot || waypoint.z != *args[1]) &&
+            (!waypoint.require_original_inside ||
+             Geo_PointInPoly(**xSlot, *args[1], (const PolygonVertex *)(base + polygonOffset),
+                             *(u16 *)args[2])) &&
+            Geo_PointInPoly(waypoint.x, waypoint.z, (const PolygonVertex *)(base + polygonOffset),
+                            *(u16 *)args[2])) {
+            **xSlot = waypoint.x;
+            *args[1] = waypoint.z;
+            unsigned word = (unsigned)(((uintptr_t)waypoint.next_instruction - (uintptr_t)base) / 2);
+            PE_HOOK(PE_HOOK_ENEMY_AI_DECISION,
+                    (&(PeHookEnemyAiDecision){current, PE_ENEMY_AI_WAYPOINT, word, waypoint.x, waypoint.z}));
+        }
+    }
+#endif
     *args[4] = Geo_PointInPoly(**xSlot, *args[1], (const PolygonVertex *) (base + polygonOffset), *(u16 *)args[2]);
     return 1;
 }

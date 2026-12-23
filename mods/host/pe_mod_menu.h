@@ -36,6 +36,11 @@ int pe_menu_confirm(const char *title, const char *help);
 
 int pe_menu_register_toggle(const char *sub, const char *label, const char *description,
                             int *flag, PeMenuPerFrame per_frame);
+/* A toggle saved under a fixed key ("phone.pool.crossover") instead of its page and label, so
+ * rewording or translating the label keeps the player's choice. A value saved under the page and
+ * label before is read once, then saved under the key. */
+int pe_menu_register_toggle_key(const char *sub, const char *key, const char *label, const char *description,
+                                int *flag, PeMenuPerFrame per_frame);
 int pe_menu_register_action(const char *sub, const char *label, const char *description,
                             PeMenuAction action);
 int pe_menu_register_choice(const char *sub, const char *label, const char *description,
@@ -76,9 +81,17 @@ int pe_menu_choose_title(const char *title, const char *keys, const char *const 
 /* A read-only line: text() fills the value shown on the right (Junk, prices, results). */
 typedef void (*PeMenuText)(char *out, unsigned size);
 int pe_menu_register_info(const char *sub, const char *label, const char *description, PeMenuText text);
+/* A number of `digits` digits (1-9, shown zero-padded), saved like the others: Enter edits it in
+ * place a digit at a time, C copies it and Ctrl+V pastes one (a seed to share). */
+int pe_menu_register_digits(const char *sub, const char *label, const char *description, int *value, unsigned digits);
 /* Describe sub-page `sub` of the current page: the footer line when its link is selected,
  * and its place among its sibling pages (lower first; pages without one keep their order). */
 int pe_menu_page(const char *sub, const char *description, int order);
+/* The page (under the current mod page) shows only while shown() answers nonzero; NULL: always. A
+ * hidden page's link, its rows and every page below it are left out of the panel while it is hidden. */
+int pe_menu_page_shown_if(const char *sub, PeMenuGet shown);
+/* 0 while the page at this full path, or one above it, is hidden */
+int pe_menu_page_shown(const char *path);
 /* The same for a mod's top page as the list of mods shows it (F1's first screen). Mods without
  * one are listed after those that have one, in start-up order. */
 int pe_menu_top_page(const char *page, const char *description, int order);
@@ -98,7 +111,7 @@ void pe_mod_panel_close(void);
 
 typedef enum PeRowKind {
     PE_ROW_TOGGLE, PE_ROW_ACTION, PE_ROW_CHOICE, PE_ROW_INT,
-    PE_ROW_LIVE_INT, PE_ROW_LIVE_CHOICE, PE_ROW_DYNAMIC_CHOICE, PE_ROW_INFO
+    PE_ROW_LIVE_INT, PE_ROW_LIVE_CHOICE, PE_ROW_DYNAMIC_CHOICE, PE_ROW_INFO, PE_ROW_DIGITS
 } PeRowKind;
 
 typedef struct PeMenuRow {
@@ -116,6 +129,7 @@ typedef struct PeMenuRow {
     PeMenuChoiceName name_fn;
     PeMenuText text_fn;
     const char *mod_id;  /* the mod that registered it (NULL: the host) */
+    const char *key;     /* saved under this, not page/label (pe_menu_register_toggle_key) */
 } PeMenuRow;
 
 /* The row's mod is active: settings of an inactive mod can still be set (saved), but its live
@@ -127,6 +141,7 @@ typedef struct PeMenuPageInfo {
     char path[96];
     const char *description;
     int order;
+    PeMenuGet shown;   /* pe_menu_page_shown_if; NULL: always shown */
 } PeMenuPageInfo;
 const PeMenuPageInfo *pe_menu_page_info(const char *path);
 int pe_menu_row_adjustable(const PeMenuRow *row);   /* left/right change it */
@@ -136,6 +151,10 @@ PeMenuRow *pe_menu_row(int index);
 void pe_menu_row_value_text(PeMenuRow *row, char *out, unsigned size);
 void pe_menu_row_step(PeMenuRow *row, int direction); /* left/right */
 void pe_menu_row_accept(PeMenuRow *row);              /* Enter */
+/* Digits rows: the value to the clipboard; the clipboard's digits (exactly row->count of them,
+ * other characters ignored) to the value. 1 on success. */
+int pe_menu_row_copy(PeMenuRow *row);
+int pe_menu_row_paste(PeMenuRow *row);
 
 /* Optional native settings owner, installed only while its modal is open. */
 void pe_mod_panel_set_native_close(void (*close_callback)(void));
