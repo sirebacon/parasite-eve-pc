@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "pe_skin_hd.h"
+#include "pe_skin_quant.h"
 
 typedef struct { const PeImpModel *m; int zoom, missing; uint8_t *rgba; } HdCheckSource;
 

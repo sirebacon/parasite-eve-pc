@@ -192,6 +192,8 @@ int  pe_packs_add_new(char *names, unsigned size); /* while running: only new pa
 void pe_packs_page_register(void);               /* F1 > Collection > Wardrobe > Packs */
 int  pe_pack_read(const char *ref, const char *name, unsigned char **data, unsigned *size, unsigned max);
 int  pe_pack_has(const char *ref, const char *name);
+/* The model a costume was built from ("re2:player/leon"), from its character.json; 0 if it doesn't say. */
+int  pe_pack_model(const char *ref, char *asset, unsigned size);
 
 /* ---- skin backend convenience wrappers (pe_wardrobe_game.c) ---- */
 int  pe_skin_register_builder(const PeSkinAutoBuilder *builder);

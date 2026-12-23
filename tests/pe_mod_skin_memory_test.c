@@ -32,6 +32,7 @@ void pe_log(const char *tag, const char *fmt, ...) { (void)tag, (void)fmt; }
 int pe_menu_register_toggle(const char *s, const char *l, const char *d, int *f, PeMenuPerFrame p) { (void)s, (void)l, (void)d, (void)f, (void)p; return 0; }
 int pe_mod_path(char *out, size_t size, const char *file) { (void)out, (void)size, (void)file; return -1; }
 int pe_pack_has(const char *ref, const char *name) { (void)ref, (void)name; return 0; }
+int pe_pack_model(const char *r, char *a, unsigned n) { (void)r, (void)n; a[0] = 0; return 0; }
 int pe_pack_read(const char *r, const char *n, unsigned char **d, unsigned *s, unsigned m) { (void)r, (void)n, (void)d, (void)s, (void)m; return 0; }
 const void *pe_service_get(const char *name, int version) { (void)name, (void)version; return NULL; }
 const PeCostume *pe_wardrobe_worn(void) { return NULL; }

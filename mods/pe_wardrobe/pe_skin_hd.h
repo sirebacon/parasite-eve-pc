@@ -15,7 +15,8 @@
 #include <stdint.h>
 
 #include "pe_image.h"
-#include "pe_skin_quant.h"
+
+struct PeSkinFace;                           /* pe_skin_quant.h, for the builder */
 
 enum { PE_SKIN_HD_PAGE_W = 256, PE_SKIN_HD_PAGE_H = 255,    /* a page's texels: none is read from its last row */
        PE_SKIN_HD_SCALE = 4,                      /* HD pixels a texel, each way */
@@ -29,7 +30,7 @@ typedef struct {
 
 /* The chunk for a costume's faces, each on its final page: malloc'd, *size bytes. NULL with *size 0: these
  * can't be shown in HD (a face with another column's palette, or across two); with *size 1: out of memory. */
-uint8_t *pe_skin_hd_record(const PeSkinFace *fs, int nf, size_t *size);
+uint8_t *pe_skin_hd_record(const struct PeSkinFace *fs, int nf, size_t *size);
 
 /* The rects in a meta.bin (malloc'd, *count of them), or NULL: none, or not a sound chunk for `pages` pages. */
 PeSkinHdRect *pe_skin_hd_read(const uint8_t *meta, size_t size, int pages, int *count);

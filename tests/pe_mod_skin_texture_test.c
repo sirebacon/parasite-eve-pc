@@ -3,6 +3,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include "../mods/pe_wardrobe/adapters/pe1/pe1_skin_texture.h"
+#include "../mods/pe_wardrobe/adapters/pe1/pe1_skin_hd.h"
 Pe1GameState g_GameState;
 FieldActor *g_PlayerEntity;
 void pe_log(const char *tag, const char *fmt, ...) { (void)tag; (void)fmt; }
@@ -25,8 +26,37 @@ static PeTexHandle test_alloc(const PeTexRequest *req, PeTexPlacement *out) {
 }
 static int test_get(PeTexHandle h, PeTexPlacement *out) { (void)out; return h == s_live ? 0 : -1; }
 static void test_release(PeTexHandle h) { if (h == s_live) s_live = PE_TEX_INVALID; }
-static const PeTexApi s_api = {.alloc = test_alloc, .get = test_get, .release = test_release};
+static PeTexHd s_put[8];
+static uint8_t s_put_first[8][4];                             /* a pixel of each, from inside its piece */
+static int s_hd, s_hd_room = 8, s_sent;
+static int test_hd(PeTexHandle h, const PeTexHd *hd) {
+    assert(h == s_live);
+    if (!hd) { s_hd = 0; return 1; }
+    if (s_hd == s_hd_room) return 0;
+    assert(hd->struct_size == sizeof *hd && hd->x % 2 == 0 && hd->x + hd->w <= s_asked.tex_w * 2 && hd->y + hd->h <= s_asked.tex_h);
+    memcpy(s_put_first[s_hd], hd->rgba + (size_t)(10 * 4) * (size_t)hd->pitch + 10 * 4 * 4, 4);
+    s_put[s_hd++] = *hd, ++s_sent;
+    return 1;
+}
+static int test_hd_count(PeTexHandle h) { return h == s_live ? s_hd : 0; }
+static const PeTexApi s_api = {.struct_size = sizeof s_api, .alloc = test_alloc, .get = test_get, .release = test_release, .hd = test_hd, .hd_count = test_hd_count};
+
+static unsigned s_version;
+static int s_lent, s_read, s_missing = -1;
+static uint8_t s_colour[128 * 256 * 4];
+static unsigned pictures_version(void) { return s_version; }
+static int pictures_get(const char *asset, int column, PeImage *out) {
+    assert(!strcmp(asset, "re2:player/leon") && !s_lent);
+    if (column == s_missing) return 0;
+    memset(s_colour, 50 + column, sizeof s_colour);
+    *out = (PeImage){128, 256, s_colour};
+    ++s_lent, ++s_read;
+    return 1;
+}
+static void pictures_release(PeImage *im) { assert(im->rgba == s_colour); --s_lent; }
+static const PeModelPicturesApi s_pictures = {sizeof s_pictures, pictures_version, pictures_get, pictures_release};
 const void *pe_service_get(const char *name, int version) {
+    if (!strcmp(name, PE_MODEL_PICTURES)) return &s_pictures;
     assert(!strcmp(name, PE_TEX_SERVICE) && version == PE_TEX_SERVICE_VERSION);
     return s_absent ? NULL : &s_api;
 }
@@ -171,6 +201,49 @@ int main(void) {
     assert(!pe_skin_pixels(&k.tex, 1));                        /* a file that disagrees with the skin */
     s_two[sizeof s_two - 4] = 3;
     assert(!pe_skin_pages(s_two, sizeof s_two));               /* more pages than it holds */
-    puts("Passed skin texture tests: extra page, faces, reload, no place, refused files, and two pages.");
+
+    /* In HD, two pages: put once, each over its own page and for any palette; again only when it must be. */
+    s_two[sizeof s_two - 4] = 1;
+    k = build();
+    k.tex.data = s_two, k.tex.size = sizeof s_two, k.pages = 2;
+    uv = pe_skin_faces(&k.model, &q, &t);
+    memcpy(pe_skin_face(uv, q, 3) + 6, &second, 2), memcpy(pe_skin_face(uv, q, 3) + 2, &second_clut, 2);
+    static const uint8_t meta[] = {'P','E','M','T',18,0,0,0, 'H','D','S','R',2,0,0,0,
+        0,0, 4,4,99,99, 0,0,0,0,   1,1, 8,8,99,99, 20,30,0,0};
+    snprintf(k.hd_asset, sizeof k.hd_asset, "re2:player/leon");
+    assert((k.hd_rects = pe_skin_hd_read(meta, sizeof meta, k.pages, &k.hd_count)) && k.hd_count == 2);
+    assert(pe_skin_texture_take(&k));
+    pe_skin_hd_show(&k);
+    assert(!s_sent && !s_read);                                /* no mod has any */
+    s_version = 1;
+    for (int i = 0; i < 5; ++i) pe_skin_hd_show(&k);
+    assert(s_sent == 2 && s_hd == 2 && k.hd.kept == 2 && !s_lent);
+    for (int p = 0; p < 2; ++p)
+        assert(s_put[p].x == 128 * p && s_put[p].y == 0 && s_put[p].w == 128 && s_put[p].h == 255 && s_put[p].clut_row == PE_TEX_HD_ANY_PALETTE &&
+               s_put[p].width == 1024 && s_put[p].height == 1020 && s_put_first[p][0] == 50 + p);
+    s_hd = 0;                                                  /* the renderer started again */
+    pe_skin_hd_show(&k);
+    assert(s_sent == 4 && s_hd == 2);
+    s_version = 2, s_missing = 1;                              /* another pack, without the second page's column */
+    pe_skin_hd_show(&k), pe_skin_hd_show(&k);
+    assert(s_sent == 4 && !s_hd && !k.hd.kept && !s_lent);
+    s_version = 3, s_missing = -1, s_hd_room = 1;              /* room for one page only: neither, and asked again later */
+    pe_skin_hd_show(&k);
+    assert(s_sent == 5 && !s_hd && !k.hd.kept);
+    s_hd_room = 8;
+    for (int i = 0; i < PE_SKIN_HD_AGAIN - 1; ++i) pe_skin_hd_show(&k);
+    assert(s_sent == 5);
+    pe_skin_hd_show(&k);
+    assert(s_sent == 7 && s_hd == 2);
+    s_version = 0;                                             /* switched off */
+    pe_skin_hd_show(&k), pe_skin_hd_show(&k);
+    assert(s_sent == 7 && !s_hd);
+    s_version = 4;
+    pe_skin_texture_release(&k), s_hd = 0;                     /* taken off and put on: another place */
+    assert(pe_skin_texture_take(&k));
+    pe_skin_hd_show(&k);
+    assert(s_sent == 9 && s_hd == 2);
+    pe_skin_hd_forget(&k), pe_skin_texture_forget(&k);
+    puts("Passed skin texture tests: extra page, faces, reload, no place, refused files, two pages, and HD.");
     return 0;
 }

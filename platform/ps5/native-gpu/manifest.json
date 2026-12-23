@@ -3878,7 +3878,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "ad0a84edcbd1fb02903f5548a8df5b4d7892ad9e72c6e516e2fe4aa2dc3d6cf4"
+      "sha256": "7e8a43154325e40b4136ecdc693a79a33f65dc95e0acec95a0f29e9de8435eb0"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4642,7 +4642,7 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_packs.c",
-      "sha256": "7e1560064b38690978f6b6ef819036cb3830aae7ab3c0a3d4135f3353fb694b0"
+      "sha256": "857670915807edf9872498a3dbcf935330e9c605427a08b07675ecae300c54f4"
     },
     {
       "path": "mods/pe_wardrobe/pe_profile_io.h",
@@ -4658,7 +4658,7 @@
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe.h",
-      "sha256": "693c75d6f2aebfb94afadf253377ae3c49cb063fcdf558f6c1940673398b7cc0"
+      "sha256": "5fa103ad408bc3eb0173b1d2f3bb5c62a5a71ab8d75812f7e4fc51d3862919b9"
     },
     {
       "path": "mods/pe_wardrobe/pe_wardrobe_mod.c",
@@ -5294,7 +5294,7 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_loader.c",
-      "sha256": "e4ddf2f462560191adfb67ad88da306505fc24ae31fb490347d3514035a811a0"
+      "sha256": "842e727ba534f8741565581ec1085e9d4d7d28887862dbcaa0d14fb0545a4593"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_packer.c",
@@ -5302,7 +5302,7 @@
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_rows.h",
-      "sha256": "c3669ccdbe8ca959e22b8cc348ff5712891b95feba120fc643c6505500e01b78"
+      "sha256": "fd1a8cedbd6738974598fafde9c6c370eeee352a1df30cbbe999ce132bde802d"
     },
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_wardrobe_adapter.c",
@@ -5315,6 +5315,18 @@
     {
       "path": "mods/pe_wardrobe/adapters/pe1/pe1_weapons.c",
       "sha256": "dc5d9e64dcdda29e1438ac1a12655004e44dd30d32293c4037db189965bd8acb"
+    },
+    {
+      "path": "mods/pe_wardrobe/pe_skin_hd.c",
+      "sha256": "570144aa90da0898047e79960fae46323a10a3d7ecfa50415c0456d94fae072a"
+    },
+    {
+      "path": "mods/pe_wardrobe/pe_skin_hd.h",
+      "sha256": "3748a8e1be53c86d7d713b70ef860c60b8a5b7d36b7e93a1c78c5c8552a87582"
+    },
+    {
+      "path": "mods/pe_wardrobe/adapters/pe1/pe1_skin_hd.h",
+      "sha256": "01e4dab3a8258c1bcc2a0c9abc46bbcaf386f206307fe3b58f5eb5ec6cd4ac85"
     },
     {
       "path": "mods/pe_wardrobe/pe_skin_quant.c",

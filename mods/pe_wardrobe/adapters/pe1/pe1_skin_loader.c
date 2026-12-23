@@ -55,6 +55,7 @@
 #include "pe1/field_actor.h"
 #include "pe1_skin_rows.h"
 #include "pe1_skin_texture.h"
+#include "pe1_skin_hd.h"
 
 #define PE_FILE_MAX      0x400000u   /* rooms.bin is ~800 KB */
 #define PE_GUN_AYA       0x12        /* Aya's right hand, second finger segment */
@@ -218,6 +219,7 @@ static PeSkin *pe_load_unlocked(const char *folder) {
         if (!repaired) { free(meta.data); return pe_load_failed(folder, "gown animations invalid"); }
         pe_log("skin", "%s: legacy gown leg animations repaired", folder);
     }
+    if (pe_pack_model(folder, k->hd_asset, sizeof k->hd_asset)) k->hd_rects = pe_skin_hd_read(meta.data, meta.size, k->pages, &k->hd_count);
     free(meta.data);
     pe_log("skin", "%s loaded: model %u, textures %u on %d page(s), rooms %u", folder, k->model.size, k->tex.size, k->pages, k->nrooms);
     k->ok = 1;
@@ -292,6 +294,7 @@ void pe1_skin_invalidate_cache(const char *folder) {
         if (s_tex == k) { s_tex = NULL; s_tex_known = 0; }
         if (s_over == k) { s_over = NULL; s_tex_known = 0; }
         pe_skin_texture_forget(k);
+        pe_skin_hd_forget(k);
         free(k->tex.data);   k->tex.data = NULL;   k->tex.size = 0;
         free(k->model.data); k->model.data = NULL; k->model.size = 0;
         free(k->rooms.data); k->rooms.data = NULL; k->rooms.size = 0;
@@ -651,6 +654,7 @@ static int pe_on_frame(void *ctx, void *user) {
     } else if (s_pointed || k) {
         pe_keep(s_tex == k ? k : s_pointed);
     }
+    if (s_tex && pe_tex_held(&s_tex->texture)) pe_skin_hd_show(s_tex);
     pe_mirror();
     return 0;
 }

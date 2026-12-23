@@ -11,6 +11,8 @@
 #include "pe1/player_entity.h"
 #include "pe1/scene_assets.h"
 #include "pe_tex_api.h"
+#include "../../../host/pe_model_hd.h"
+#include "../../pe_skin_hd.h"
 
 void pe_log(const char *tag, const char *fmt, ...);   /* pe_mod_host.h; the fixture stubs it */
 
@@ -34,6 +36,10 @@ typedef struct {
     u16 *faces;             /* the model's faces' own page and palette words, once it has been moved there */
     int idle;               /* frames its place has gone unused */
     int pages;              /* its texture's pages (host/pe_skin_pages.h) */
+    PeSkinHdRect *hd_rects; /* where its texels came from (pe_skin_hd.h); NULL: it can't be HD */
+    int hd_count;
+    char hd_asset[96];      /* the model it was built from, as the catalog names it */
+    PeModelHd hd;           /* what its texture has in HD (pe1_skin_hd.h) */
     int no_place;           /* several pages, and no place for them at the last try: not worn */
 } PeSkin;
 

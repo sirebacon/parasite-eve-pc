@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "pe_skin_quant.h"
+
 enum { HEAD = 8, EACH = 10, PAD = 3 };       /* PAD: as far as the builder spreads a piece's edge */
 
 static int inside(const PeSkinHdRect *a, const PeSkinHdRect *b) {      /* a is part of b, from the same place */

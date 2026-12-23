@@ -11,6 +11,7 @@ int pe_pack_read(const char *ref,const char *name,unsigned char **data,unsigned 
     (void)ref;(void)name;(void)max;if(data)*data=NULL;if(size)*size=0;return 0;
 }
 int pe_pack_has(const char *ref,const char *name) {(void)ref;(void)name;return 0;}
+int pe_pack_model(const char *ref,char *asset,unsigned size) {(void)ref;if(size)asset[0]=0;return 0;}
 #else
 /*
  * Character packs (bridge findings D8 §3, format v1): costumes a player drops into
@@ -309,6 +310,21 @@ static int pe_check_char(const PePack *p, const char *folder, char *why, size_t 
 static int pe_pack_acc_exists(void *ctx, const char *rel) { return pe_pack_exists((const PePack *)ctx, rel); }
 static int pe_pack_acc_read(void *ctx, const char *rel, unsigned char **data, unsigned *size, unsigned max) {
     return pe_pack_file((const PePack *)ctx, rel, data, size, max);
+}
+
+int pe_pack_model(const char *ref, char *asset, unsigned size) {
+    const PePackChar *c;
+    const PePack *p = pe_ref(ref, &c);
+    char rel[160];
+    asset[0] = 0;
+    if (!p) return 0;
+    snprintf(rel, sizeof rel, "characters/%s/character.json", c->folder);
+    cJSON *j = pe_json(p, rel);
+    const cJSON *source = cJSON_GetObjectItemCaseSensitive(j, "source");
+    const char *id = pe_json_str(source, "asset");
+    if (id && strlen(id) < size) memcpy(asset, id, strlen(id) + 1);
+    cJSON_Delete(j);
+    return asset[0] != 0;
 }
 
 /* One character: its character.json, and game-appropriate asset validation. */
