@@ -3846,7 +3846,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "78700bd88ef604326545c129fc6325af3ddc42f1be3829c6fb258708b9af9b2b"
+      "sha256": "7cc9eaf6cb27a40a52ec9774a1fd9fe9ac5f8d2d54b5ec743c3cdae5b4b62a41"
     },
     {
       "path": "include/pe_model_texture_pages.h",
@@ -3854,7 +3854,7 @@
     },
     {
       "path": "mods/CMakeLists.txt",
-      "sha256": "a424cea682475e4a78f24414807498ad964dad1ee8ac311f0d9c8e7ed9d72d4d"
+      "sha256": "7ad2f60a4ead49ff44b15aa3de2e4e4462e8cbb0f76d3b2129e03c392121b3a2"
     },
     {
       "path": "mods/host/debug/pe_debug_battle.c",
@@ -4066,7 +4066,7 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "3826f764f3b1e8caa41068e5849c759e1bfb9854dcd5a291ef9ce541d71b4bec"
+      "sha256": "62a46c1e1416ecc9028d721ecb6d02a8d23e58521fbbd2e5cbc1e470111fad9c"
     },
     {
       "path": "mods/host/pe_mod_host.h",
@@ -4874,7 +4874,7 @@
     },
     {
       "path": "mods/pe_re_play/pe_re_play.c",
-      "sha256": "7ceae78a2506330e2d9bcd4201c4f3ad6170b162f346e376d8896d8821b577cd"
+      "sha256": "e8dea602634dbaf7e58bc09a191c9899a2a1e9cb467dbc6541495d0e4f31c67c"
     },
     {
       "path": "mods/pe_re_play/pe_re_save.c",
@@ -4894,11 +4894,11 @@
     },
     {
       "path": "mods/pe_re_play/re_host.h",
-      "sha256": "804fd3660878f84da3087cd520c582b804154de676598e47c80934636b351efd"
+      "sha256": "8ac51f9c6fea06c506551f10ce9c8c9aef37f6bc9cdf656385b26a6fdf4e5af4"
     },
     {
       "path": "mods/pe_re_play/hosts/pe1/re_host_pe1.c",
-      "sha256": "3599b5f95823372c9d75d770c48611e5a9ec70b461e87a43c0eaadcc75a50b63"
+      "sha256": "955c204a331b044e12b652445b23b0ca1e61a21deb1684c576cbd3a4a898a790"
     },
     {
       "path": "mods/pe_re_play/hosts/pe1/pe_re_box.h",
@@ -4914,7 +4914,7 @@
     },
     {
       "path": "CMakeLists.txt",
-      "sha256": "0900b1d87ef7a92c0e38f6a4c8922bfeb272fdbda34742ce1ac7636f907b5dbb"
+      "sha256": "473c69ad3cf8a4c996ab5881497c6fe4aafa3f41c7a35b3263139fe9cd09bd78"
     },
     {
       "path": "mods/cmake/CheckRePortability.cmake",

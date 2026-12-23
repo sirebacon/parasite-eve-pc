@@ -247,6 +247,7 @@ static const char *pe_hook_name(int id) {
         [PE_HOOK_VRAM_UPLOAD] = "vram upload",
         [PE_HOOK_TUNE_UP_COUNTS] = "tune-up counts",
         [PE_HOOK_SCRIPT_PAD] = "script pad",
+        [PE_HOOK_BP_PRICE] = "bp price",
     };
     return id >= 0 && id < PE_HOOK_COUNT && names[id] ? names[id] : "?";
 }
