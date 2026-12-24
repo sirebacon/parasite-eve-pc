@@ -306,8 +306,7 @@ void *Inv_LookupActiveListDisplayData(s32 index) {
                 displayData = g_CursorRenderMetadataWindows[1].text;
             }
         } else {
-            lookupIndex = entry->itemId - 1;
-            displayData = Text_LookupTable8(lookupIndex);
+            displayData = Text_LookupItemName(entry->itemId, entry);
         }
     } else {
         lookupIndex = itemId - 1;
@@ -529,7 +528,7 @@ void Menu_CursorRenderData(ItemDataRecord *record) {
             cursor = g_CursorRenderMetadataWindows[1].text;
         }
     } else {
-        cursor = Text_LookupTable8(record->itemId - 1);
+        cursor = Text_LookupItemName(record->itemId, record);
     }
 
     Menu_DrawSlotRow(record, cursor);
@@ -557,8 +556,7 @@ void Menu_DrawActiveListSlot(s32 arg0) {
                 var_a1 = g_CursorRenderMetadataWindows[1].text;
             }
         } else {
-            var_a0 = temp_v1_2->itemId - 1;
-            var_a1 = Text_LookupTable8(var_a0);
+            var_a1 = Text_LookupItemName(temp_v1_2->itemId, temp_v1_2);
         }
     } else {
         var_a0 = temp_v1 - 1;

@@ -38,6 +38,8 @@ ItemDataRecord *Item_LookupBaseData(unsigned index) {
     assert(index<255);return &bases[index];
 }
 void *Text_LookupTable8(unsigned index) { assert(index<255);return &names[index]; }
+static const void *named;   /* the record the last item name was looked up for */
+void *Text_LookupItemName(unsigned item_id, const void *record) { named=record;return Text_LookupTable8(item_id-1); }
 void Menu_DrawSlotRow(ItemDataRecord *record,u8 *text) {
     assert(record && text);drawn=record;++draws;
 }
@@ -49,8 +51,9 @@ static void row_indices(void) {
         g_InventoryRuntime.equipment[i].itemId=(u8)(i+1);
     }
     for(int i=0;i<10;++i) {
-        drawn=NULL;Menu_DrawArmorEquipItem(i);
+        drawn=NULL;named=NULL;Menu_DrawArmorEquipItem(i);
         assert(drawn==&g_InventoryRuntime.equipment[i]);
+        assert(named==drawn);   /* the name is asked for with the record, so a mod can name that one */
     }
     unsigned before=draws;
     for(unsigned i=0;i<4;++i) {
@@ -64,8 +67,8 @@ static void row_indices(void) {
     for(int id=0x200;id<=0x208;++id) {
         g_KeyItemRecords[id-0x200].itemId=1;
         g_InvActiveListItems[3]=(s16)id;
-        Menu_DrawArmorEquipItem(3);
-        assert(drawn==&g_KeyItemRecords[id-0x200]);
+        named=NULL;Menu_DrawArmorEquipItem(3);
+        assert(drawn==&g_KeyItemRecords[id-0x200] && named==drawn);
     }
     before=draws;
     for(int id=0x209;id<=SHRT_MAX;++id) {

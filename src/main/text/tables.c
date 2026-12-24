@@ -127,6 +127,7 @@ int Draw_LookupGlyphMetrics(int glyph) {
  * NULL. Handlers own that text and end it with FF; copies that bound resident text to the pack
  * accept it through Text_IsLookupReplacement. */
 static const void *s_TextLookupReplacement;
+static const void *s_TextLookupRecord;   /* the record Text_LookupItemName names, else NULL */
 
 static void *Text_NoteLookup(void *resident, void *text) {
     s_TextLookupReplacement = text != resident ? text : NULL;
@@ -183,8 +184,18 @@ void *Text_LookupTable8(unsigned int index) {
 
     offset = table->header.offsets[index];
     void *resident = &table->bytes[offset], *text = resident;
-    PE_HOOK(PE_HOOK_TEXT_LOOKUP, (&(PeHookTextLookup){8, index, &text}));
+    PE_HOOK(PE_HOOK_TEXT_LOOKUP, (&(PeHookTextLookup){8, index, &text, 0, s_TextLookupRecord}));
     return Text_NoteLookup(resident, text);
+}
+
+/* A carried record's name: its item's, which a PE_HOOK_TEXT_LOOKUP handler sees beside the record. */
+void *Text_LookupItemName(unsigned int item_id, const void *record) {
+    const void *outer = s_TextLookupRecord;
+    void *text;
+    s_TextLookupRecord = record;
+    text = Text_LookupTable8(item_id - 1);
+    s_TextLookupRecord = outer;
+    return text;
 }
 
 void *Text_LookupTableC(unsigned int index) {

@@ -349,6 +349,10 @@ typedef struct PeHookTextLookup {
                             * from the boot program, index BATTLE_TEXT_* (Text_LookupBattleMessage) */
     void **text;
     int persistent; /* nonzero: editable name copied into a save; use stable byte glyphs only */
+    /* Table 8 only: the carried item record (ItemDataRecord *) the game names, when it names one of
+     * Aya's records (Text_LookupItemName); NULL for a bare item ID. A mod can give one record a name
+     * of its own this way and leave every other item of that kind alone. */
+    const void *record;
 } PeHookTextLookup;
 
 /* The box's text starts after the page's FE <id> and runs to its FF or F9. A replacement must

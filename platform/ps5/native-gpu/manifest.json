@@ -3846,7 +3846,7 @@
     },
     {
       "path": "include/pe1/text.h",
-      "sha256": "4de8bb98a8ef038db3fccbb95fae0d8e77aaf39bdd09d7958c7b1734c78a2454"
+      "sha256": "e45787a3f8d0705f9a7d22d5208305741a0b935c5797f7827eca57fd85cfd76e"
     },
     {
       "path": "include/pe1/textbox.h",
@@ -3870,7 +3870,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "502f32c446b1bdf755b091093a0460defaec1b2460cddab6398563c37bff4e7f"
+      "sha256": "72756d741e2505261c44f9d7d8d7025c219a038e4924ec0210b7d60a4c6d3367"
     },
     {
       "path": "include/pe_model_texture_pages.h",
@@ -4678,11 +4678,11 @@
     },
     {
       "path": "src/main/item/actions.c",
-      "sha256": "b40ce144103029512a8e87fb32ac01538f4c10f4801914fcc6bcef7f6d70ca99"
+      "sha256": "8190e13b6c32a0606be3b8a8b8ad9727c86467ba99023fee55fbc563b9fc7497"
     },
     {
       "path": "src/main/item/active_list.c",
-      "sha256": "b32a7bb9dfc783cfb0a001a950f96e0d10c6cb9bea9348419d8cee5879553df4"
+      "sha256": "f932a00f6b7cd950678010079b93be187b71f4f4c0c130017ec9cecc1ae230a7"
     },
     {
       "path": "src/main/item/armor_capacity.c",
@@ -4690,7 +4690,7 @@
     },
     {
       "path": "src/main/item/swap.c",
-      "sha256": "964586d3f00210553796e5215a3f6bac12c97376ae485f8f39fc187e566e83e1"
+      "sha256": "06e24e048289463f23c8b452287614e75db62a7d21cb53c794cbd2bce4555f4b"
     },
     {
       "path": "src/main/memcard/save_flow.c",
@@ -5571,6 +5571,10 @@
     {
       "path": "mods/pe_wardrobe/pe_skin_transaction.h",
       "sha256": "4acd5495a9f067270cd4224440d10ad8b3de6839185937ca420c28182d623702"
+    },
+    {
+      "path": "src/main/text/tables.c",
+      "sha256": "5bd1b4061c16942948f0c3cf704440e75c83cca12d3d6ac8b96747d0d7a270f6"
     }
   ]
 }

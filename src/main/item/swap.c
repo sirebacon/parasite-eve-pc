@@ -51,7 +51,7 @@ void Inv_ShowItemDescriptionPanel(s32 index) {
             entry = 0;
         }
         if (entry != 0) {
-            Menu_DrawSlotRow(entry, Text_LookupTable8(entry->itemId - 1));
+            Menu_DrawSlotRow(entry, Text_LookupItemName(entry->itemId, entry));
         }
     } else {
         if (value >= 0x209) return;
@@ -62,7 +62,7 @@ void Inv_ShowItemDescriptionPanel(s32 index) {
                 text = g_CursorRenderDataBlock + 0x10;
             }
         } else {
-            text = Text_LookupTable8(entry->itemId - 1);
+            text = Text_LookupItemName(entry->itemId, entry);
         }
         Menu_DrawSlotRow(entry, text);
     }
@@ -354,7 +354,7 @@ void Menu_DrawArmorItemDetail(int slot) {
                 display = g_CursorRenderDataBlock + 0x10;
             }
         } else {
-            display = Text_LookupTable8(entry->itemId - 1);
+            display = Text_LookupItemName(entry->itemId, entry);
         }
 
         Menu_DrawSlotRow(entry, display);
