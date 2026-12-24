@@ -11,6 +11,7 @@
 #include "pe1/battle_turn.h"
 #include "pe1/battle_update.h"
 #include "pe1/boot_display.h"
+#include "pe1/text.h"
 #include "pe1/boot_services.h"
 #include "pe1/collision_database.h"
 #include "pe1/draw_buffers.h"
@@ -73,7 +74,7 @@ static void fill(void) {
     s_inventory = (Pe1InventoryKit){
         sizeof s_inventory, &g_PlayerInventoryState, g_KeyItemRecords, &g_InvItemPtr, &g_InvSlotLimit,
         &g_InvExtraSlotCount, Inv_GetAyaSlotLimit, Inv_RecalcSlotStats, Inv_BuildWeaponList, Inv_SelectActiveList,
-        Inv_IsActiveListOverrideSelected, Inv_FindSlotByIndex, equipped_weapon,
+        Inv_IsActiveListOverrideSelected, Inv_FindSlotByIndex, equipped_weapon, Text_LookupItemRecord,
     };
     s_battle = (Pe1BattleKit){
         sizeof s_battle, &g_SavedBattleStateTail, &g_BattleModeState, &g_BattleTargetCount, &g_BattleFrameCounter,

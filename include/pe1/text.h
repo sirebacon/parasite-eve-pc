@@ -28,6 +28,8 @@ void *Text_LookupTable8(unsigned int index);
 /* Item `item_id`'s name (Text_LookupTable8(item_id - 1)) for the carried record that holds it:
  * PE_HOOK_TEXT_LOOKUP sees the record, so a mod may name that one record. */
 void *Text_LookupItemName(unsigned int item_id, const void *record);
+/* The record Text_LookupItemName is naming right now (seen from a text lookup hook), else NULL. */
+const void *Text_LookupItemRecord(void);
 /* A default name entering the native rename editor/save fields, not a display-only lookup. */
 void *Text_LookupEditableName(unsigned int table, unsigned int index);
 /* Whether `text` is what a PE_HOOK_TEXT_LOOKUP handler returned for the last text lookup. */

@@ -136,7 +136,11 @@ typedef struct Pe1InventoryKit {
     int (*override_selected)(void);                                 /* Inv_IsActiveListOverrideSelected */
     ItemDataRecord *(*find_slot)(int id);                           /* Inv_FindSlotByIndex */
     ItemDataRecord *(*equipped_weapon)(void);                       /* the equipped weapon's record, or NULL */
+    /* While a PE_HOOK_TEXT_LOOKUP handler runs for table 8: the carried record the game names (one of
+     * Aya's ItemDataRecords), NULL for a bare item ID or outside a lookup (Text_LookupItemRecord). */
+    const void *(*named_record)(void);
 } Pe1InventoryKit;
+#define PE1_INVENTORY_KIT_NAMED_RECORD 1   /* Pe1InventoryKit has named_record (check struct_size too) */
 
 /* Battles: their state and the steps a mod running its own fight needs. */
 typedef struct Pe1BattleKit {

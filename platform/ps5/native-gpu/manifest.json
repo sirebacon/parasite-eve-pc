@@ -3846,7 +3846,7 @@
     },
     {
       "path": "include/pe1/text.h",
-      "sha256": "e45787a3f8d0705f9a7d22d5208305741a0b935c5797f7827eca57fd85cfd76e"
+      "sha256": "3e5d03e06e6be9668fb98b7db31448ee79c65782a5f965c093d1d6262c0d20dc"
     },
     {
       "path": "include/pe1/textbox.h",
@@ -4098,11 +4098,11 @@
     },
     {
       "path": "mods/host/pe_kit_pe1.c",
-      "sha256": "2f53f3d409703156bd40a21e25363953fe34e025b21657e72124fe6963b4e31d"
+      "sha256": "66c0a60f1a99f287e555fb5563d14172d8c298e3979cb510d133050d7e461368"
     },
     {
       "path": "mods/host/pe_kit_pe1.h",
-      "sha256": "16670a62912bac69abe002a694a6bffc7dfae15811240e51185e250acebd1930"
+      "sha256": "b1fbc433f71d39533c1a977ed89c46e3a74477355f7fd3909266d12024d2f312"
     },
     {
       "path": "mods/host/pe_kit_host.c",
@@ -5574,7 +5574,7 @@
     },
     {
       "path": "src/main/text/tables.c",
-      "sha256": "5bd1b4061c16942948f0c3cf704440e75c83cca12d3d6ac8b96747d0d7a270f6"
+      "sha256": "8a96ff3a3051d57292b98544f5940e080cbc191a1982a95a5f7378fee47f5586"
     }
   ]
 }

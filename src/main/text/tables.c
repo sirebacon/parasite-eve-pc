@@ -188,6 +188,8 @@ void *Text_LookupTable8(unsigned int index) {
     return Text_NoteLookup(resident, text);
 }
 
+const void *Text_LookupItemRecord(void) { return s_TextLookupRecord; }
+
 /* A carried record's name: its item's, which a PE_HOOK_TEXT_LOOKUP handler sees beside the record. */
 void *Text_LookupItemName(unsigned int item_id, const void *record) {
     const void *outer = s_TextLookupRecord;
