@@ -11,6 +11,7 @@
 #include "pe1/item_ids.h"
 #include "pe1/battle_cmd.h"
 #include "pe_extension_store.h"
+#include "key_pocket_api.h"
 /* pe_stacks keeps its counts in the host's companion store, which isn't in this fixture. */
 int pe_extension_register(const PeExtensionSection *d) { (void)d; return 0; }
 PeRegResult pe_extension_enable(const PeExtensionSection *d) { (void)d; return PE_REG_OK; }
@@ -55,6 +56,7 @@ static PeMenuChoiceCount key_count;
 static PeMenuPerFrame ticks[4];
 static int tick_count;
 static const PeKeysApi *keys;
+static const PeKeyPocketApi *pocket;
 static const PeStacksApi *stacks;
 static struct { int id; PeHookFn fn; } hooks[PE_HOOK_COUNT];
 static int hook_count;
@@ -112,6 +114,7 @@ const void *pe_service_get(const char *name,int version) {
 int pe_service_publish(const char *name,int version,const void *api,const char *mod) {
     (void)mod;assert(version==1);
     if(!strcmp(name,"keys")) { keys=api; return 0; }
+    if(!strcmp(name,PE_KEY_POCKET_SERVICE)) { pocket=api; return 0; }
     if(!strcmp(name,"stacks")) { stacks=api; return 0; }
     assert(0);return -1;
 }
@@ -212,6 +215,29 @@ int main(void) {
     assert((saved=record(card,"pe_qol.keys",&size))&&saved[0]==28);
     memset(card,0,sizeof card);old_keys.ids[0]=0xDD;old_block(card,0x1E90,&old_keys,sizeof old_keys,0x59454B50u,0x6B657973u);
     pe_hook_dispatch(PE_HOOK_SAVE_READ,card);assert(key_count()==1); /* empty placeholder after invalid data */
+    /* key_pocket: a game played through PE sets the pocket aside; the player's setting is untouched. */
+    reset();memset(g_AyaInventoryItems,0,sizeof g_AyaInventoryItems);
+    assert(pocket&&pocket->struct_size>=sizeof *pocket&&!pocket->aside());
+    assert(keys->take(0xC8)&&keys->take(0xC9)&&key_count()==2&&pe_keys_enabled());
+    assert(!pocket->set_aside("game",1)&&pocket->aside()&&!pe_keys_enabled()&&*pocket_enabled==1);
+    for(int i=0;i<9;++i)g_AyaInventoryItems[i]=6;                    /* one free slot */
+    ticks[0]();assert(g_AyaInventoryItems[9]==0xC8&&key_count()==1);   /* back into the bag as space allows */
+    key=0xC9;result=0;assert(pe_hook_dispatch(PE_HOOK_ITEM_COUNT,args)&&result==1); /* the one that didn't fit counts */
+    g_AyaInventoryItems[0]=0;pickup=0xCA;assert(!pe_hook_dispatch(PE_HOOK_ITEM_ADD,&pickup)); /* room: the bag takes it */
+    g_AyaInventoryItems[0]=0xCA;pickup=0xCB;
+    assert(pe_hook_dispatch(PE_HOOK_ITEM_ADD,&pickup)&&key_count()==2);   /* bag full: kept, never lost */
+    ticks[0]();assert(g_AyaInventoryItems[9]==0xC8&&g_AyaInventoryItems[0]==0xCA); /* keys stay in the bag */
+    assert(!pocket->set_aside("other",1)&&!pocket->set_aside("game",1)&&!pocket->set_aside("game",0)&&pocket->aside());
+    assert(!pocket->set_aside("other",0)&&!pocket->aside()&&pe_keys_enabled());
+    ticks[0]();assert(!g_AyaInventoryItems[9]&&!g_AyaInventoryItems[0]&&key_count()==4); /* the pocket works again */
+    assert(pocket->set_aside(NULL,1)==-1&&pocket->set_aside("",1)==-1&&!pocket->set_aside("nobody",0));
+    assert(!pocket->set_aside("a",1)&&!pocket->set_aside("b",1)&&!pocket->set_aside("c",1)&&!pocket->set_aside("d",1));
+    assert(pocket->set_aside("e",1)==-1);
+    assert(!pocket->set_aside("a",0)&&!pocket->set_aside("b",0)&&!pocket->set_aside("c",0)&&!pocket->set_aside("d",0));
+    assert(!pocket->aside());
+    *pocket_enabled=0;assert(!pocket->set_aside("game",1)&&!pocket->set_aside("game",0));
+    assert(*pocket_enabled==0&&!pe_keys_enabled());                     /* off by hand stays off */
+    *pocket_enabled=1;
     reset();
     /* Exercise the real native sorter, not an imitation. */
     g_InventoryRuntime.equipment[0].itemId=0x44;g_InventoryRuntime.equipment[0].kind=1;g_InventoryRuntime.equipment[0].baseStats[0]=10;

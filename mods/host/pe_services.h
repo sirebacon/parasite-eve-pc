@@ -11,6 +11,7 @@ typedef struct PeBattleActionPolicyApi { int (*partial_actions)(void); } PeBattl
  *   "junk"      v1  pe_economy  the Junk counter
  *   "catalog"   v1  pe_catalog   armor effects unlocked in the Mod Catalog
  *   "keys"      v1  pe_qol      the key item pocket
+ *   "key_pocket" v1 pe_qol      set the key item pocket aside while another game plays (key_pocket_api.h)
  *   "stacks"    v1  pe_stacks   stack counts and stack-aware add/take for bag and crate
  *   "wardrobe"  v1  pe_wardrobe    costumes that can be worn now (for shops such as Wayne's)
  *   "weapon_look" v1 pe_wardrobe   a played game's own weapon in Aya's hand, or none (weapon_look_api.h)

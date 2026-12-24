@@ -6,6 +6,7 @@
  * still written at its old spot (the host's save window), so builds without the host's records
  * keep the pocket; saves from before, or saved by such a build since, load from it. */
 #include <stdio.h>
+#include <string.h>
 #include "pe_inventory.h"
 #include "pe_mod_host.h"
 #include "pe_translate.h"
@@ -13,6 +14,7 @@
 #include "pe_pages.h"
 #include "pe_save.h"
 #include "pe_inventory_service.h"
+#include "key_pocket_api.h"
 #include "pe1/battle_update.h"
 #include "pe1/text.h"
 
@@ -21,6 +23,17 @@ static struct PeKeysPersistent { uint16_t count, pad, ids[PE_KEY_MAX]; } s_keys;
 _Static_assert(sizeof s_keys == 68, "the PKEY block of older saves holds 68 bytes of this state");
 static int s_enabled = 1, s_selected;
 static char s_name[64];
+
+/* key_pocket v1 (key_pocket_api.h): who sets the pocket aside now. Not saved, and s_enabled (the
+ * player's setting) is never touched by it. */
+enum { PE_KEY_ASIDE_MAX = 4 };
+static char s_aside[PE_KEY_ASIDE_MAX][32];
+static int pe_key_aside(void) {
+    for (int i = 0; i < PE_KEY_ASIDE_MAX; ++i) if (s_aside[i][0]) return 1;
+    return 0;
+}
+/* The pocket takes keys from the bag: on, and nobody sets it aside. */
+static int pe_keys_on(void) { return s_enabled && !pe_key_aside(); }
 
 static int pe_is_key(unsigned id) { return (id >= 0x38 && id <= 0x3E) || (id >= 0xC8 && id <= 0xDC); }
 static int pe_find(unsigned id) {
@@ -36,9 +49,14 @@ static int pe_bag_count(unsigned id) {
     for (int i = 0; i < pe_inventory_limit(); ++i) n += (unsigned short)g_AyaInventoryItems[i] == id;
     return n;
 }
+static int pe_bag_has_room(void) {
+    for (int i = 0; i < pe_inventory_limit(); ++i) if (!g_AyaInventoryItems[i]) return 1;
+    return 0;
+}
 static int pe_keys_take(uint16_t id) {
     if (!s_enabled || !pe_game_loaded() || !pe_is_key(id)) return 0;
     if (pe_find(id) >= 0) return 1;
+    if (pe_key_aside() && pe_bag_has_room()) return 0;   /* set aside: the bag takes it; full, it's kept here */
     if (s_keys.count == PE_KEY_MAX) return 0;
     s_keys.ids[s_keys.count++] = id;
     pe_log("key_add", "item=0x%02X pocket=1", (unsigned)id);
@@ -71,7 +89,7 @@ static void pe_key_tick(void) {
             if (pe_keys_take((uint16_t)g_InvActiveListItems[i])) g_InvActiveListItems[i] = 0;
     }
     if (!pe_free_field()) return;
-    if (s_enabled) {
+    if (pe_keys_on()) {
         for (int i = 0; i < 50; ++i)
             if (pe_keys_take((uint16_t)g_AyaInventoryItems[i])) g_AyaInventoryItems[i] = 0;
     } else {
@@ -162,8 +180,28 @@ static const char *pe_key_name(unsigned i) {
     }
     s_name[n] = 0; return s_name;
 }
-/* For the Key Items screen (pe_key_menu.c). */
-int pe_keys_enabled(void) { return s_enabled; }
+static int pe_key_set_aside(const char *owner, int on) {
+    int room = -1;
+    if (!owner || !*owner) return -1;
+    for (int i = 0; i < PE_KEY_ASIDE_MAX; ++i) {
+        if (!s_aside[i][0]) { if (room < 0) room = i; continue; }
+        if (strncmp(s_aside[i], owner, sizeof s_aside[i] - 1)) continue;
+        if (!on) {
+            s_aside[i][0] = 0;
+            pe_log("key_pocket", "aside=0 owner=%s", owner);
+        }
+        return 0;
+    }
+    if (!on) return 0;
+    if (room < 0) return -1;
+    snprintf(s_aside[room], sizeof s_aside[room], "%s", owner);
+    pe_log("key_pocket", "aside=1 owner=%s", owner);
+    return 0;
+}
+static const PeKeyPocketApi s_pocket_api = { sizeof s_pocket_api, pe_key_set_aside, pe_key_aside };
+
+/* For the Key Items screen (pe_key_menu.c): its row shows while the pocket is in use. */
+int pe_keys_enabled(void) { return pe_keys_on(); }
 int pe_keys_count(void) { return s_keys.count; }
 uint16_t pe_keys_item(int i) { return i >= 0 && i < s_keys.count ? s_keys.ids[i] : 0; }
 
@@ -177,6 +215,7 @@ void pe_key_items_register(const char *mod_id) {
     pe_menu_register_dynamic_choice(PE_PAGE_KEYS, "Key", "Story checks can use these even with a full bag.", &s_selected, PE_KEY_MAX, pe_key_rows, pe_key_name);
     pe_menu_register_info(PE_PAGE_KEYS, "Pocketed keys", "Unique key and story items stored outside the bag.", pe_key_total);
     pe_service_publish("keys", 1, &s_api, mod_id);
+    pe_service_publish(PE_KEY_POCKET_SERVICE, PE_KEY_POCKET_SERVICE_VERSION, &s_pocket_api, mod_id);
     pe_hook_add(PE_HOOK_ITEM_ADD, pe_key_add, NULL, PE_PRIORITY_LATE + 10, mod_id);
     pe_hook_add(PE_HOOK_ITEM_COUNT, pe_key_count, NULL, PE_PRIORITY_NORMAL, mod_id);
     pe_hook_add(PE_HOOK_INV_COMMAND, pe_key_command, NULL, PE_PRIORITY_NORMAL, mod_id);
