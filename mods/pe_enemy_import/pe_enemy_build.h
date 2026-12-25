@@ -6,6 +6,7 @@
 #include "pe_enemy_pack.h"
 #include "pe_imp.h"
 #include "pe_imp_enemy.h"
+#include "pe_imp_enemy_shapes.h"
 
 /* PE1's side of an imported enemy's size (pe_imp_enemy_defaults): a grown man stands about 551 field
  * units tall here (Aya about 500). With RE's 2900 that is 190 per mille, as RE3's zombie stands. */
@@ -23,6 +24,12 @@ typedef struct {
 int pe_enemy_build(const PeImpModel *m, const PeImpAnimation *a, const PeImpEnemyProfile *prof,
                    PeImpSound *const *sounds, int sound_count, const char *source, PeEnemyPack *p,
                    PeEnemyBuildInfo *info, char *why, size_t n);
+/* The same, with the model's shapes (its source's "<model>/shapes" record; NULL: none): the morph
+ * targets and texture groups carried into the pack's shapes.bin. Corners its shapes move apart stay
+ * apart. */
+int pe_enemy_build_shaped(const PeImpModel *m, const PeImpAnimation *a, const PeImpEnemyShapes *shapes,
+                          const PeImpEnemyProfile *prof, PeImpSound *const *sounds, int sound_count,
+                          const char *source, PeEnemyPack *p, PeEnemyBuildInfo *info, char *why, size_t n);
 /* Only the model (rest pose, source units, no anims): for posing moves while looking at them
  * (pe_imp_guess.c). 0, or -1 with a reason (p freed). */
 int pe_enemy_build_model(PeEnemyPack *p, const PeImpModel *m, int *skipped, char *why, size_t n);

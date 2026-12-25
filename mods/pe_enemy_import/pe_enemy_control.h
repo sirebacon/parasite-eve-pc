@@ -121,6 +121,19 @@ typedef struct PeEnemyControlApi {
      * Like set_death it works on a standing enemy at any time; the later of the two is the one kept.
      * 0, or -1. */
     int (*set_death_pose)(int foe, int frames);
+    /* Added later: check struct_size before using these. */
+    /* Pulls its pack's morph target `target` (pack->morph_targets) by `weight`, 4096 all the way; above
+     * 4096 or below 0 goes past it, 0 lets go. Kept until changed, drawn from this frame. 0, or -1. */
+    int (*set_morph)(int foe, int target, int weight);
+    /* Its texture group `group` (pack->tex_groups) draws from `du`, `dv` texels off, kept until changed
+     * (0, 0: its own place), as eyes that look around. 0, or -1. */
+    int (*shift_texture)(int foe, int group, int du, int dv);
+    /* With `on`, once its HP is 0 its think goes on and its death waits: no die clip and no fade, as
+     * long as it likes (a death longer than set_death's), while it plays its clips, bends and moves
+     * itself. view.hp is 0 then, and strike, hold and spend_turn return -1. It calls defeat when its
+     * death is over: its pose then holds as set_death_pose's for the game's fade (1 frame if it set
+     * none). 0, or -1. */
+    int (*think_while_dying)(int foe, int on);
 } PeEnemyControlApi;
 
 #endif

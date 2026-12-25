@@ -13,6 +13,7 @@
 #include "pe_enemy_pack.h"
 #include "pe_imp.h"
 #include "pe_imp_enemy.h"
+#include "pe_imp_enemy_shapes.h"
 
 static int fail(char *why, size_t n, const char *fmt, const char *a, long b) {
     if (why && n) snprintf(why, n, fmt, a, b);
@@ -25,29 +26,66 @@ static int16_t clamp16(double v) {
 }
 
 /* ---- the model: corners shared within a part become one vertex ---- */
-static int add_vertex(PeEnemyPack *p, int x, int y, int z, int b1, int b2, int first) {
+/* The shapes as the model is read in: which shape point each vertex is (-1: none), and the
+ * triangles each face group gets */
+typedef struct {
+    const PeImpEnemyShapes *s;
+    int *point_of;                   /* per pack vertex */
+    int group_tris[PE_IMP_ENEMY_SHAPES_GROUPS];
+    uint16_t *group_tri[PE_IMP_ENEMY_SHAPES_GROUPS];
+} ShapesIn;
+
+/* (corners that would morph apart stay apart: two lips at one spot are two vertices) */
+static int add_vertex(PeEnemyPack *p, ShapesIn *sh, int x, int y, int z, int b1, int b2, int point, int first) {
     for (int i = first; i < p->vertices; i++) {
         const PeEnemyVertex *v = &p->vertex[i];
-        if (v->x == x && v->y == y && v->z == z && v->bone == b1 && v->bone2 == b2) return i;
+        if (v->x == x && v->y == y && v->z == z && v->bone == b1 && v->bone2 == b2 && (!sh || sh->point_of[i] == point)) return i;
     }
     if (p->vertices == PE_ENEMY_MAX_VERTICES) return -1;
     PeEnemyVertex *v = &p->vertex[p->vertices];
     v->x = (int16_t)x, v->y = (int16_t)y, v->z = (int16_t)z, v->bone = (uint8_t)b1, v->bone2 = (uint8_t)b2;
+    if (sh) sh->point_of[p->vertices] = point;
     return p->vertices++;
+}
+
+/* the shape point at a face corner: its part, its position and, when the point has one, its texel */
+static int shape_point(const ShapesIn *sh, int part, const PeImpFace *f, int k) {
+    for (unsigned i = 0; sh && i < sh->s->points; i++) {
+        const PeImpShapePoint *pt = &sh->s->point[i];
+        if (pt->part == part && pt->key[0] == f->v[k][0] && pt->key[1] == f->v[k][1] && pt->key[2] == f->v[k][2] &&
+            (!pt->has_uv || (pt->uv[0] == f->uv[k][0] && pt->uv[1] == f->uv[k][1])))
+            return (int)i;
+    }
+    return -1;
+}
+
+/* the face group a face is in, -1: none */
+static int shape_group(const ShapesIn *sh, int part, const PeImpFace *f, int corners) {
+    for (unsigned i = 0; sh && i < sh->s->faces; i++) {
+        const PeImpShapeFace *g = &sh->s->face[i];
+        if (g->part != part || g->corners != corners || memcmp(g->v0, f->v[0], sizeof g->v0)) continue;
+        int k = 0;
+        while (k < corners && g->uv[k][0] == f->uv[k][0] && g->uv[k][1] == f->uv[k][1]) k++;
+        if (k == corners) return g->group;
+    }
+    return -1;
 }
 
 /* A texel's x in the model's picture: its page counted from the first page the faces use (a PS1
  * texture page word: 8-bit pages are 128 texels wide), plus u. Its palette: the CLUT word's row
  * counted from the first row the faces use (the picture's palettes are rows one under another). */
-static int add_face(PeEnemyPack *p, const PeImpModel *m, int part, const PeImpFace *f, const uint8_t (*skin)[2],
+static int add_face(PeEnemyPack *p, ShapesIn *sh, const PeImpModel *m, int part, const PeImpFace *f, const uint8_t (*skin)[2],
                     int corners, int first, int page0, int row0, int *skipped) {
     static const int split[2][3] = {{0, 1, 2}, {1, 3, 2}};
     int idx[4];
+    const int tris0 = p->triangles, group = shape_group(sh, part, f, corners);
     for (int k = 0; k < corners; k++) {
-        int x = f->v[k][0], y = f->v[k][1], z = f->v[k][2], b1 = part, b2 = PE_ENEMY_NO_BONE;
+        const int point = shape_point(sh, part, f, k);
+        const int16_t *at = point >= 0 ? sh->s->point[point].base : f->v[k];   /* where its game starts it */
+        int x = at[0], y = at[1], z = at[2], b1 = part, b2 = PE_ENEMY_NO_BONE;
         if (skin) b1 = skin[k][0], b2 = skin[k][1] == PE_IMP_NO_BONE ? PE_ENEMY_NO_BONE : skin[k][1];
         else x += m->pos[part][0], y += m->pos[part][1], z += m->pos[part][2];   /* bone frame -> rest model frame */
-        if ((idx[k] = add_vertex(p, x, y, z, b1, b2, first)) < 0) return -1;
+        if ((idx[k] = add_vertex(p, sh, x, y, z, b1, b2, point, first)) < 0) return -1;
     }
     for (int t = 0; t < (corners == 4 ? 2 : 1); t++) {
         int u[3], lo = 1 << 30, hi = 0;
@@ -66,10 +104,50 @@ static int add_face(PeEnemyPack *p, const PeImpModel *m, int part, const PeImpFa
         const int row = (f->clut >> 6) - row0;
         tr->palette = (uint8_t)(row >= 0 && row < p->palettes ? row : 0);
     }
+    for (int t = tris0; group >= 0 && t < p->triangles; t++) {
+        uint16_t *grown = realloc(sh->group_tri[group], (size_t)(sh->group_tris[group] + 1) * sizeof *grown);
+        if (!grown) return -1;
+        sh->group_tri[group] = grown;
+        grown[sh->group_tris[group]++] = (uint16_t)t;
+    }
     return 0;
 }
 
-static int model_in(PeEnemyPack *p, const PeImpModel *m, int *skipped, char *why, size_t n) {
+/* The pack's morph vertices and texture groups from what model_in matched: a target moves a vertex
+ * by what it moves its point (the vertex already sits where its point's base puts it) */
+static int shapes_out(PeEnemyPack *p, ShapesIn *sh) {
+    const PeImpEnemyShapes *s = sh->s;
+    int count = 0, groups = 0;
+    for (int i = 0; i < p->vertices; i++) count += sh->point_of[i] >= 0;
+    for (int g = 0; g < PE_IMP_ENEMY_SHAPES_GROUPS; g++) if (sh->group_tris[g]) groups = g + 1;
+    if (groups > PE_ENEMY_MAX_TEX_GROUPS) groups = PE_ENEMY_MAX_TEX_GROUPS;
+    if (count && s->targets) {
+        p->morph_targets = (int)(s->targets < PE_ENEMY_MAX_MORPHS ? s->targets : PE_ENEMY_MAX_MORPHS);
+        p->morph_vertices = count;
+        p->morph_vertex = malloc((size_t)count * sizeof *p->morph_vertex);
+        p->morph_pos = malloc((size_t)count * p->morph_targets * sizeof *p->morph_pos);
+        if (!p->morph_vertex || !p->morph_pos) return -1;
+        for (int i = 0, k = 0; i < p->vertices; i++) {
+            const int pt = sh->point_of[i];
+            if (pt < 0) continue;
+            const PeImpShapePoint *sp = &s->point[pt];
+            const int16_t at[3] = {p->vertex[i].x, p->vertex[i].y, p->vertex[i].z};
+            p->morph_vertex[k] = (uint16_t)i;
+            for (int t = 0; t < p->morph_targets; t++)
+                for (int c = 0; c < 3; c++) p->morph_pos[(size_t)t * count + k][c] = clamp16(at[c] + sp->to[t][c] - sp->base[c]);
+            k++;
+        }
+    }
+    p->tex_groups = groups;
+    for (int g = 0; g < groups; g++) {
+        p->tex_group[g].triangles = sh->group_tris[g];
+        p->tex_group[g].triangle = sh->group_tri[g];
+        sh->group_tri[g] = NULL;
+    }
+    return pe_enemy_pack_index_shapes(p);
+}
+
+static int model_in(PeEnemyPack *p, const PeImpModel *m, const PeImpEnemyShapes *shapes, int *skipped, char *why, size_t n) {
     if (m->bones > PE_ENEMY_MAX_BONES) return fail(why, n, "%s%ld bones: an enemy has at most 32", "", (long)m->bones);
     if (m->w > 512 || m->h > 256 || m->pal_rows > 8) return fail(why, n, "%stexture too large for an enemy (512 x 256, 8 palettes)", "", 0);
     p->bones = (int)m->bones;
@@ -96,25 +174,35 @@ static int model_in(PeEnemyPack *p, const PeImpModel *m, int *skipped, char *why
             row0 = (f->clut >> 6) < row0 ? f->clut >> 6 : row0;
         }
     }
+    ShapesIn in = {shapes && (shapes->points || shapes->faces) ? shapes : NULL, NULL, {0}, {NULL}};
+    ShapesIn *sh = in.s ? &in : NULL;
+    int rc = -1;
+    if (sh && !(in.point_of = malloc(PE_ENEMY_MAX_VERTICES * sizeof *in.point_of))) return fail(why, n, "%sout of memory", "", 0);
     for (uint32_t part = 0; part < m->parts && part < m->bones; part++) {   /* extras past the bones: not drawn */
         const PeImpPart *pt = &m->part[part];
         int first = p->vertices;
         for (uint32_t i = 0; i < pt->tris; i++)
-            if (add_face(p, m, (int)part, &pt->tri[i], pt->tri_skin ? (const uint8_t (*)[2])pt->tri_skin[i] : NULL, 3, first, page0, row0, skipped)) goto full;
+            if (add_face(p, sh, m, (int)part, &pt->tri[i], pt->tri_skin ? (const uint8_t (*)[2])pt->tri_skin[i] : NULL, 3, first, page0, row0, skipped)) goto full;
         for (uint32_t i = 0; i < pt->quads; i++)
-            if (add_face(p, m, (int)part, &pt->quad[i], pt->quad_skin ? (const uint8_t (*)[2])pt->quad_skin[i] : NULL, 4, first, page0, row0, skipped)) goto full;
+            if (add_face(p, sh, m, (int)part, &pt->quad[i], pt->quad_skin ? (const uint8_t (*)[2])pt->quad_skin[i] : NULL, 4, first, page0, row0, skipped)) goto full;
     }
-    if (p->vertices < 3 || !p->triangles) return fail(why, n, "%sthe model has nothing to draw", "", 0);
-    return 0;
+    if (p->vertices < 3 || !p->triangles) { fail(why, n, "%sthe model has nothing to draw", "", 0); goto out; }
+    if (sh && shapes_out(p, sh)) { fail(why, n, "%sout of memory", "", 0); goto out; }
+    rc = 0;
+    goto out;
 full:
-    return fail(why, n, "%sthe model has more than %ld vertices or triangles", "", PE_ENEMY_MAX_VERTICES);
+    fail(why, n, "%sthe model has more than %ld vertices or triangles", "", PE_ENEMY_MAX_VERTICES);
+out:
+    free(in.point_of);
+    for (int g = 0; g < PE_IMP_ENEMY_SHAPES_GROUPS; g++) free(in.group_tri[g]);
+    return rc;
 }
 
 int pe_enemy_build_model(PeEnemyPack *p, const PeImpModel *m, int *skipped, char *why, size_t n) {
     int ignore = 0;
     memset(p, 0, sizeof *p);
     for (int i = 0; i < PE_ANIM_ROLES; i++) p->role[i] = -1;
-    if (model_in(p, m, skipped ? skipped : &ignore, why, n)) { pe_enemy_pack_free(p); return -1; }
+    if (model_in(p, m, NULL, skipped ? skipped : &ignore, why, n)) { pe_enemy_pack_free(p); return -1; }
     return 0;
 }
 
@@ -236,6 +324,8 @@ static void scale(PeEnemyPack *p, double sc) {
         p->bone[i].x = clamp16(p->bone[i].x * sc), p->bone[i].y = clamp16(p->bone[i].y * sc), p->bone[i].z = clamp16(p->bone[i].z * sc);
     for (int i = 0; i < p->vertices; i++)
         p->vertex[i].x = clamp16(p->vertex[i].x * sc), p->vertex[i].y = clamp16(p->vertex[i].y * sc), p->vertex[i].z = clamp16(p->vertex[i].z * sc);
+    for (int i = 0; i < p->morph_vertices * p->morph_targets; i++)
+        for (int c = 0; c < 3; c++) p->morph_pos[i][c] = clamp16(p->morph_pos[i][c] * sc);
     size_t words = 3 + 3 * (size_t)p->bones;
     for (int a = 0; a < p->anims; a++)
         for (int k = 0; k < p->anim[a].frames; k++)
@@ -248,6 +338,12 @@ static void scale(PeEnemyPack *p, double sc) {
 int pe_enemy_build(const PeImpModel *m, const PeImpAnimation *a, const PeImpEnemyProfile *prof,
                    PeImpSound *const *sounds, int sound_count, const char *source, PeEnemyPack *p,
                    PeEnemyBuildInfo *info, char *why, size_t n) {
+    return pe_enemy_build_shaped(m, a, NULL, prof, sounds, sound_count, source, p, info, why, n);
+}
+
+int pe_enemy_build_shaped(const PeImpModel *m, const PeImpAnimation *a, const PeImpEnemyShapes *shapes,
+                          const PeImpEnemyProfile *prof, PeImpSound *const *sounds, int sound_count,
+                          const char *source, PeEnemyPack *p, PeEnemyBuildInfo *info, char *why, size_t n) {
     memset(p, 0, sizeof *p);
     memset(info, 0, sizeof *info);
     for (int i = 0; i < PE_ANIM_ROLES; i++) p->role[i] = -1;
@@ -260,7 +356,7 @@ int pe_enemy_build(const PeImpModel *m, const PeImpAnimation *a, const PeImpEnem
     if (prof->next_form) snprintf(p->next_form, sizeof p->next_form, "%s", prof->next_form);
     p->hp = prof->hp, p->exp = prof->exp, p->defense = prof->defense, p->fps = (int)a->fps, p->yaw = prof->yaw;
     p->speed = prof->speed, p->charge = prof->charge, p->radius = prof->radius, p->stagger = prof->stagger;
-    if (model_in(p, m, &info->skipped, why, n)) goto out;
+    if (model_in(p, m, shapes, &info->skipped, why, n)) goto out;
     const PeImpEnemyMoveHints hints = pe_imp_enemy_move_hints(source);
     for (int i = 0; i < PE_IMP_ENEMY_ANIMS && prof->anim[i].name; i++) {
         const char *name = prof->anim[i].name;
@@ -404,6 +500,21 @@ int pe_enemy_write(const PeEnemyPack *p, const char *folder, char *why, size_t n
     o.bad |= fwrite(p->pixels, 1, (size_t)p->tex_w * p->tex_h, o.f) != (size_t)p->tex_w * p->tex_h;
     if (close_out(&o, "texture.bin", why, n)) return -1;
 
+    const int shaped = p->morph_vertices || p->tex_groups;
+    if (shaped) {
+        if (open_out(&o, folder, "shapes.bin", why, n)) return -1;
+        fwrite("PEES", 1, 4, o.f);
+        w16(&o, 1), w16(&o, (unsigned)p->morph_targets), w16(&o, (unsigned)p->morph_vertices), w16(&o, (unsigned)p->tex_groups);
+        for (int i = 0; i < p->morph_vertices; i++) w16(&o, p->morph_vertex[i]);
+        for (int i = 0; i < p->morph_vertices * p->morph_targets; i++)
+            for (int c = 0; c < 3; c++) w16(&o, (uint16_t)p->morph_pos[i][c]);
+        for (int g = 0; g < p->tex_groups; g++) {
+            w16(&o, (unsigned)p->tex_group[g].triangles);
+            for (int k = 0; k < p->tex_group[g].triangles; k++) w16(&o, p->tex_group[g].triangle[k]);
+        }
+        if (close_out(&o, "shapes.bin", why, n)) return -1;
+    }
+
     size_t words = 3 + 3 * (size_t)p->bones;
     for (int a = 0; a < p->anims; a++) {
         const PeEnemyAnim *an = &p->anim[a];
@@ -444,7 +555,7 @@ int pe_enemy_write(const PeEnemyPack *p, const char *folder, char *why, size_t n
         json_text(f, p->next_form);
     }
     fprintf(f, ",\n  \"hp\": %d, \"exp\": %d, \"defense\": %d, \"fps\": %d, \"yaw\": %d,\n", p->hp, p->exp, p->defense, p->fps, p->yaw);
-    fprintf(f, "  \"model\": \"model.bin\", \"texture\": \"texture.bin\",\n  \"anims\": {");
+    fprintf(f, "  \"model\": \"model.bin\", \"texture\": \"texture.bin\",%s\n  \"anims\": {", shaped ? " \"shapes\": \"shapes.bin\"," : "");
     for (int a = 0; a < p->anims; a++) fprintf(f, "%s\"%s\": \"anims/%s.bin\"", a ? ", " : "", p->anim[a].name, p->anim[a].name);
     fprintf(f, "},\n  \"attacks\": [");
     for (int i = 0; i < p->attacks; i++) {

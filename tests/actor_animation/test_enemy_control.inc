@@ -4,7 +4,8 @@
  * service: a clip, a turn, a step, a lift, a bone's point, its turn spent, exact and floored blows
  * through the game's HP hook, a hold. Then its death clip of choice, a think that goes on once Aya
  * is down with the battle's time stopped, and a defeat of its own; in a second battle, it leaves; in a
- * third, its death holds the pose it was beaten in. */
+ * third, its death holds the pose it was beaten in; in a fourth, it bends its shape and slides its
+ * texture, and runs its own death, thinking on past the game's frames until it calls it over. */
 #include <math.h>
 #ifdef PE_MODS
 #include "../mods/pe_enemy_import/pe_enemy_control.h"
@@ -71,6 +72,25 @@ static int ec_think(void *user, int foe, const PeEnemyFoeView *v) {
         EC_CHECK(v->anim == ec_lunge && v->frame >= 0.99 && v->frame <= 1.01);
         EC_CHECK(ec_api->defeat(foe) == 0);
         return PE_CONTROL_DONE;
+    case 7:   /* the fourth: its shapes, its texture slid, and a death of its own making */
+        EC_CHECK(ec_api->set_morph(foe, 1, 100) == -1 && ec_api->set_morph(foe, 0, 0x40001) == -1);
+        EC_CHECK(ec_api->set_morph(foe, 0, 2048) == 0 && ec_api->set_morph(foe, 0, -4096) == 0);
+        EC_CHECK(ec_api->shift_texture(foe, 1, 1, 1) == -1 && ec_api->shift_texture(foe, 0, 300, 0) == -1);
+        EC_CHECK(ec_api->shift_texture(foe, 0, 3, -2) == 0);
+        EC_CHECK(ec_api->think_while_dying(foe, 1) == 0);
+        return PE_CONTROL_DONE;
+    case 8:   /* shot down: it thinks on through its death, time stopped or not */
+        EC_CHECK(v->hp == 0 && v->hurt > 0);
+        EC_CHECK(ec_api->strike(foe, 1, 7, 0) == -1 && ec_api->hold(foe, 100) == -1 && ec_api->spend_turn(foe) == -1);
+        EC_CHECK(ec_api->think_while_dying(foe, 0) == -1);
+        EC_CHECK(ec_api->set_morph(foe, 0, 4096) == 0 && ec_api->play(foe, ec_lunge, 0) == 0);
+        return PE_CONTROL_DONE;
+    case 9:
+        EC_CHECK(v->hp == 0 && v->anim == ec_lunge && v->frame > 0.5);
+        return PE_CONTROL_DONE;
+    case 10:   /* its death is over: the pose it chose holds for the fade */
+        EC_CHECK(ec_api->set_death_pose(foe, 4) == 0 && ec_api->defeat(foe) == 0);
+        return PE_CONTROL_DONE;
     default:
         return PE_CONTROL_DONE;
     }
@@ -127,10 +147,12 @@ static int ec_pack(const char *dir) {
     static const short idle[] = {0, -100, 0, 0, 0, 0, 0, 0, 0};
     static const short lunge[] = {0, -100, 0, 0, 0, 0, 0, 0, 0, 0, -100, 0, 0, 0, 0, 0, 0, 0, 0, -100, 0, 0, 0, 0, 0, 0, 0};
     static const char json[] =
-        "{\"format\":1,\"name\":\"Tester\",\"hp\":321,\"exp\":1,\"fps\":30,"
+        "{\"format\":1,\"name\":\"Tester\",\"hp\":321,\"exp\":1,\"fps\":30,\"shapes\":\"shapes.bin\","
         "\"anims\":{\"idle\":\"anims/idle.bin\",\"lunge\":\"anims/lunge.bin\"},"
         "\"attacks\":[{\"anim\":\"lunge\",\"power\":5,\"range\":400}]}";
-    return ec_write(dir, "texture.bin", tex, sizeof tex) && ec_anim(dir, "anims/idle.bin", 1, idle) &&
+    /* one target moving vertex 3 up 40; triangle 1 a texture group */
+    static const unsigned char shapes[] = {'P', 'E', 'E', 'S', 1, 0, 1, 0, 1, 0, 1, 0, 3, 0, 0, 0, 0xD8, 0xFF, 0, 0, 1, 0, 1, 0};
+    return ec_write(dir, "texture.bin", tex, sizeof tex) && ec_write(dir, "shapes.bin", shapes, sizeof shapes) && ec_anim(dir, "anims/idle.bin", 1, idle) &&
            ec_anim(dir, "anims/lunge.bin", 3, lunge) && ec_write(dir, "enemy.json", json, strlen(json));
 }
 
@@ -262,6 +284,32 @@ static int native_enemy_control(void) {
     if (c->anim.fixed != 1 << 16) return 1;                 /* the first of its 5 frames */
     for (int i = 0; i < 6; i++) PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);
     if (ec_thinks != 7 || c->anim.fixed != 5 << 16) return 1;   /* held at its last, for the fade */
+
+    /* a fourth battle: shot down, it runs its own death past the game's frames, then holds its pose */
+    g_GameStateFlags = 0;
+    PE_HOOK(PE_HOOK_FRAME, NULL);                           /* out of battle: the third one ends */
+    g_FieldActorListHead = &aya;
+    aya.next = NULL;
+    memset(g_BattleEnemySlots, 0, sizeof g_BattleEnemySlots);
+    g_GameStateFlags = 2;
+    pe_enemy_battle_arm(1, 1, 0);
+    for (int i = 0; i < 12 && !ec_foe_actor(); i++) PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);
+    FieldActor *d = ec_foe_actor();
+    if (!d || !d->state || ec_claimed != 4) { fputs("enemy control: no fourth enemy\n", stderr); return 1; }
+    EnemyCombatant *dc = (EnemyCombatant *)d->state;
+    PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);                   /* think 7 */
+    if (ec_thinks != 8) return 1;
+    dc->hpAlive = 0;                                        /* Aya's shot */
+    g_BattleModeState = 1;                                  /* the battle's time stopped */
+    PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);                   /* think 8 */
+    if (ec_thinks != 9 || ec_released != 3 || dc->deathAnimFrame != 250 || d->anim.fixed != 0) return 1;
+    for (int i = 0; i < 300 && ec_thinks < 10; i++) PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);   /* think 9 */
+    if (ec_thinks != 10 || d->anim.fixed != 0 || dc->deathAnimFrame != 250) return 1;   /* the game still waits */
+    PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);                   /* think 10: done */
+    if (ec_thinks != 11 || ec_released != 4 || dc->deathAnimFrame != 4 || dc->hpAlive != 0) return 1;
+    for (int i = 0; i < 6; i++) PE_HOOK(PE_HOOK_BATTLE_UPDATE, NULL);
+    if (ec_thinks != 11 || d->anim.fixed != 4 << 16) return 1;   /* held at its last, for the fade */
+    g_BattleModeState = 0;
 
     g_EntityFreeListHead = saved_free, g_FieldActorListHead = saved_live, g_PlayerEntity = saved_player;
     g_CollisionDb = saved_collision;

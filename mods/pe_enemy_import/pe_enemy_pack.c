@@ -94,6 +94,67 @@ static int load_model(PeEnemyPack *p, const char *dir, const char *file, char *e
     return 0;
 }
 
+/* shapes.bin, optional: none there is no error, a broken one is */
+static int load_shapes(PeEnemyPack *p, const char *dir, const char *file, char *err, unsigned es) {
+    unsigned size = 0, need, i;
+    uint8_t *b = read_file(dir, file, &size), *at;
+    if (!b) return 0;
+    if (size < 12 || memcmp(b, "PEES", 4) || rd16(b + 4) != 1) { free(b); return fail(err, es, "not a version 1 shapes file", file); }
+    p->morph_targets = (int)rd16(b + 6);
+    p->morph_vertices = (int)rd16(b + 8);
+    p->tex_groups = (int)rd16(b + 10);
+    if (p->morph_targets > PE_ENEMY_MAX_MORPHS || p->morph_vertices > p->vertices || p->tex_groups > PE_ENEMY_MAX_TEX_GROUPS ||
+        !p->morph_targets != !p->morph_vertices) {
+        free(b);
+        p->morph_targets = p->morph_vertices = p->tex_groups = 0;
+        return fail(err, es, "too many morph targets, vertices or texture groups", file);
+    }
+    need = 12u + 2u * p->morph_vertices + 6u * p->morph_vertices * p->morph_targets;
+    if (size < need) { free(b); p->morph_targets = p->morph_vertices = p->tex_groups = 0; return fail(err, es, "shorter than its counts", file); }
+    if (p->morph_vertices) {
+        p->morph_vertex = malloc(2u * p->morph_vertices);
+        p->morph_pos = malloc(6u * p->morph_vertices * p->morph_targets);
+        if (!p->morph_vertex || !p->morph_pos) { free(b); return fail(err, es, "out of memory", file); }
+    }
+    at = b + 12;
+    for (i = 0; i < (unsigned)p->morph_vertices; ++i, at += 2) p->morph_vertex[i] = (uint16_t)rd16(at);
+    for (i = 0; i < (unsigned)(p->morph_vertices * p->morph_targets); ++i, at += 6)
+        for (int c = 0; c < 3; ++c) p->morph_pos[i][c] = (int16_t)rds16(at + 2 * c);
+    for (int g = 0; g < p->tex_groups; ++g) {
+        PeEnemyTexGroup *tg = &p->tex_group[g];
+        if ((unsigned)(at - b) + 2 > size) { free(b); return fail(err, es, "shorter than its texture groups", file); }
+        tg->triangles = (int)rd16(at);
+        at += 2;
+        if (tg->triangles > p->triangles || (unsigned)(at - b) + 2u * tg->triangles > size) { free(b); return fail(err, es, "a texture group is too long", file); }
+        if (tg->triangles && !(tg->triangle = malloc(2u * tg->triangles))) { free(b); return fail(err, es, "out of memory", file); }
+        for (int k = 0; k < tg->triangles; ++k, at += 2) tg->triangle[k] = (uint16_t)rd16(at);
+    }
+    free(b);
+    if (pe_enemy_pack_index_shapes(p)) return fail(err, es, "a shape names a vertex or triangle the model doesn't have", file);
+    return 0;
+}
+
+int pe_enemy_pack_index_shapes(PeEnemyPack *p) {
+    free(p->morph_slot), free(p->tri_group);
+    p->morph_slot = NULL, p->tri_group = NULL;
+    if (!p->morph_vertices && !p->tex_groups) return 0;
+    if (!(p->morph_slot = malloc(sizeof *p->morph_slot * (size_t)(p->vertices ? p->vertices : 1))) ||
+        !(p->tri_group = malloc((size_t)(p->triangles ? p->triangles : 1)))) return -1;
+    for (int i = 0; i < p->vertices; ++i) p->morph_slot[i] = -1;
+    memset(p->tri_group, 0xFF, (size_t)p->triangles);
+    for (int k = 0; k < p->morph_vertices; ++k) {
+        if (p->morph_vertex[k] >= p->vertices || p->morph_slot[p->morph_vertex[k]] >= 0) return -1;
+        p->morph_slot[p->morph_vertex[k]] = (int16_t)k;
+    }
+    for (int g = 0; g < p->tex_groups; ++g)
+        for (int k = 0; k < p->tex_group[g].triangles; ++k) {
+            const unsigned t = p->tex_group[g].triangle[k];
+            if (t >= (unsigned)p->triangles) return -1;
+            p->tri_group[t] = (uint8_t)g;
+        }
+    return 0;
+}
+
 static int load_texture(PeEnemyPack *p, const char *dir, const char *file, char *err, unsigned es) {
     unsigned size = 0, need, i;
     uint8_t *b = read_file(dir, file, &size);
@@ -250,6 +311,7 @@ int pe_enemy_pack_load(PeEnemyPack *p, const char *dir, char *err, unsigned es) 
     }
     if (load_model(p, dir, (s = json_str(j, "model")) ? s : "model.bin", err, es)) goto done;
     if (load_texture(p, dir, (s = json_str(j, "texture")) ? s : "texture.bin", err, es)) goto done;
+    if (load_shapes(p, dir, (s = json_str(j, "shapes")) ? s : "shapes.bin", err, es)) goto done;
     anims = cJSON_GetObjectItemCaseSensitive(j, "anims");
     if (!cJSON_IsObject(anims)) { fail(err, es, "no anims", "enemy.json"); goto done; }
     cJSON_ArrayForEach(it, anims) {
@@ -335,6 +397,8 @@ void pe_enemy_pack_free(PeEnemyPack *p) {
     free(p->pixels);
     for (i = 0; i < p->anims; ++i) free(p->anim[i].data), free(p->anim[i].event), free(p->anim[i].travel);
     for (i = 0; i < p->sounds; ++i) free(p->sound[i].pcm);
+    free(p->morph_vertex), free(p->morph_pos), free(p->morph_slot), free(p->tri_group);
+    for (i = 0; i < p->tex_groups; ++i) free(p->tex_group[i].triangle);
     memset(p, 0, sizeof *p);
     for (i = 0; i < PE_ANIM_ROLES; ++i) p->role[i] = -1;
 }
@@ -396,20 +460,33 @@ int pe_enemy_bone_point(const PeEnemyPack *p, int anim, int frame, int bone, con
     return 0;
 }
 
-int pe_enemy_pose(const PeEnemyPack *p, int anim, int frame, int16_t (*out)[3]) {
+void pe_enemy_morph_point(const PeEnemyPack *p, int k, const int *weight, double out[3]) {
+    const PeEnemyVertex *v = &p->vertex[p->morph_vertex[k]];
+    out[0] = v->x, out[1] = v->y, out[2] = v->z;
+    for (int t = 0; weight && t < p->morph_targets; ++t) {
+        if (!weight[t]) continue;
+        const int16_t *to = p->morph_pos[(size_t)t * p->morph_vertices + k];
+        const double w = weight[t] / 4096.0;
+        for (int c = 0; c < 3; ++c) out[c] += (to[c] - out[c]) * w;   /* in turn: each pulls from where the last left it */
+    }
+}
+
+int pe_enemy_pose_shaped(const PeEnemyPack *p, int anim, int frame, const int *weight, int16_t (*out)[3]) {
     Frame f[PE_ENEMY_MAX_BONES];
     double rest[PE_ENEMY_MAX_BONES][3];
-    int i, r;
+    int i, r, shaped = 0;
 
     if (pose_bones(p, anim, frame, f, rest)) return -1;
+    for (i = 0; weight && p->morph_slot && i < p->morph_targets; ++i) shaped |= weight[i] != 0;
     for (i = 0; i < p->vertices; ++i) {
         const PeEnemyVertex *v = &p->vertex[i];
         const int bones[2] = {v->bone, v->bone2};
         const int n = v->bone2 == PE_ENEMY_NO_BONE ? 1 : 2;
-        double acc[3] = {0, 0, 0};
+        double at[3] = {v->x, v->y, v->z}, acc[3] = {0, 0, 0};
+        if (shaped && p->morph_slot[i] >= 0) pe_enemy_morph_point(p, p->morph_slot[i], weight, at);
         for (int k = 0; k < n; ++k) {
             const Frame *bf = &f[bones[k]];
-            const double l[3] = {v->x - rest[bones[k]][0], v->y - rest[bones[k]][1], v->z - rest[bones[k]][2]};
+            const double l[3] = {at[0] - rest[bones[k]][0], at[1] - rest[bones[k]][1], at[2] - rest[bones[k]][2]};
             for (r = 0; r < 3; ++r) acc[r] += bf->t[r] + bf->m[r][0] * l[0] + bf->m[r][1] * l[1] + bf->m[r][2] * l[2];
         }
         for (r = 0; r < 3; ++r) {
@@ -418,4 +495,8 @@ int pe_enemy_pose(const PeEnemyPack *p, int anim, int frame, int16_t (*out)[3]) 
         }
     }
     return 0;
+}
+
+int pe_enemy_pose(const PeEnemyPack *p, int anim, int frame, int16_t (*out)[3]) {
+    return pe_enemy_pose_shaped(p, anim, frame, NULL, out);
 }

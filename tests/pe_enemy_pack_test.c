@@ -235,6 +235,90 @@ static void test_control_data(void) {
     assert(load("short3", &p, err) == -1 && strstr(err, "shorter than its count"));
 }
 
+
+/* shapes.bin: morph targets the controller blends in by weight, texture groups it slides */
+static void write_shapes(const char *name, int version, int targets, int nverts, const int *verts,
+                         const short (*pos)[3], int groups, const int *group_tris, int ntris, int cut) {
+    unsigned char b[512];
+    size_t n = 0;
+    char dir[1000];
+#define W16(v) (b[n++] = (unsigned char)((v) & 255), b[n++] = (unsigned char)(((v) >> 8) & 255))
+    memcpy(b, "PEES", 4), n = 4;
+    W16(version); W16(targets); W16(nverts); W16(groups);
+    for (int i = 0; i < nverts; ++i) W16(verts[i]);
+    for (int i = 0; i < targets * nverts; ++i) { W16(pos[i][0]); W16(pos[i][1]); W16(pos[i][2]); }
+    for (int g = 0; g < groups; ++g) { W16(ntris); for (int k = 0; k < ntris; ++k) W16(group_tris[k]); }
+#undef W16
+    snprintf(dir, sizeof dir, "%s/%s", s_root, name);
+    write_file(dir, "shapes.bin", b, n - (size_t)cut);
+}
+
+static const char *k_shaped =
+    "{\"format\":1,\"name\":\"Mouth\",\"shapes\":\"shapes.bin\","
+    "\"anims\":{\"idle\":\"anims/idle.bin\",\"walk\":\"anims/walk.bin\"}}";
+
+static void test_shapes(void) {
+    PeEnemyPack p;
+    char err[200] = "";
+    int16_t out[4][3], plain[4][3];
+    double at[3];
+    static const int verts[] = {3};
+    static const short pos[2][3] = {{0, -40, 0}, {20, -40, 0}};   /* target 1, target 2 for vertex 3 */
+    static const int tris[] = {1};
+    make_pack("shaped", k_shaped, 0, 0);
+    write_shapes("shaped", 1, 2, 1, verts, pos, 1, tris, 1, 0);
+    if (load("shaped", &p, err)) { fprintf(stderr, "shaped: %s\n", err); assert(0); }
+    assert(p.morph_targets == 2 && p.morph_vertices == 1 && p.tex_groups == 1 && p.tex_group[0].triangles == 1);
+    assert(p.morph_slot[3] == 0 && p.morph_slot[0] == -1 && p.tri_group[1] == 0 && p.tri_group[0] == 0xFF);
+    /* no weights: the plain pose */
+    assert(pe_enemy_pose(&p, p.role[PE_ANIM_WALK], 0, plain) == 0);
+    assert(pe_enemy_pose_shaped(&p, p.role[PE_ANIM_WALK], 0, (const int[]){0, 0}, out) == 0);
+    assert(!memcmp(out, plain, sizeof out));
+    /* all the way to target 1, half way, past it (weights can reach beyond 4096) */
+    pe_enemy_pose_shaped(&p, p.role[PE_ANIM_WALK], 0, (const int[]){4096, 0}, out);
+    assert(out[3][0] == 0 && out[3][1] == -40 && out[3][2] == 0 && out[0][1] == -100 && out[1][0] == 10);
+    pe_enemy_pose_shaped(&p, p.role[PE_ANIM_WALK], 0, (const int[]){2048, 0}, out);
+    assert(out[3][1] == -20);
+    pe_enemy_pose_shaped(&p, p.role[PE_ANIM_WALK], 0, (const int[]){8192, 0}, out);
+    assert(out[3][1] == -80);
+    /* in turn: target 2 pulls half way from where target 1 left it */
+    pe_enemy_pose_shaped(&p, p.role[PE_ANIM_WALK], 0, (const int[]){4096, 2048}, out);
+    assert(out[3][0] == 10 && out[3][1] == -40);
+    pe_enemy_morph_point(&p, 0, (const int[]){4096, 2048}, at);
+    assert(at[0] == 10 && at[1] == -40 && at[2] == 0);
+    /* the shape rides its bone: the root lifted 20 lifts the shaped point too */
+    pe_enemy_pose_shaped(&p, p.role[PE_ANIM_WALK], 2, (const int[]){4096, 0}, out);
+    assert(out[3][1] == -60);
+    pe_enemy_pack_free(&p);
+    assert(p.morph_vertex == NULL && p.morph_pos == NULL && p.morph_slot == NULL && p.tri_group == NULL && p.tex_groups == 0);
+
+    /* without a shapes file it loads with none */
+    make_pack("unshaped", k_shaped, 0, 0);
+    assert(load("unshaped", &p, err) == 0 && p.morph_targets == 0 && p.tex_groups == 0 && !p.morph_slot && !p.tri_group);
+    pe_enemy_pack_free(&p);
+
+    /* refusals: a newer version, a vertex or triangle the model doesn't have, one vertex twice, cut short */
+    static const struct { const char *name; int version, targets, nverts, verts[2], ntris, tri, cut; const char *why; } bad[] = {
+        {"shape-version", 2, 1, 1, {3, 0}, 1, 1, 0, "version 1"},
+        {"shape-vertex", 1, 1, 1, {9, 0}, 1, 1, 0, "vertex or triangle"},
+        {"shape-twice", 1, 1, 2, {3, 3}, 1, 1, 0, "vertex or triangle"},
+        {"shape-tri", 1, 1, 1, {3, 0}, 1, 5, 0, "vertex or triangle"},
+        {"shape-many", 1, 9, 1, {3, 0}, 1, 1, 0, "too many"},
+        {"shape-short", 1, 1, 1, {3, 0}, 1, 1, 7, "shorter"},
+        {"shape-group", 1, 1, 1, {3, 0}, 1, 1, 1, "too long"},
+    };
+    static const short many[18][3];
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        make_pack(bad[i].name, k_shaped, 0, 0);
+        write_shapes(bad[i].name, bad[i].version, bad[i].targets, bad[i].nverts, bad[i].verts, many, 1, &bad[i].tri,
+                     bad[i].ntris, bad[i].cut);
+        err[0] = 0;
+        assert(load(bad[i].name, &p, err) == -1);
+        if (!strstr(err, bad[i].why)) { fprintf(stderr, "%s: expected '%s', got '%s'\n", bad[i].name, bad[i].why, err); assert(0); }
+        assert(p.vertex == NULL && p.morph_vertex == NULL && p.morph_slot == NULL);
+    }
+}
+
 static void test_refusals(void) {
     PeEnemyPack p;
     char err[200], dir[1000];
@@ -288,6 +372,7 @@ int main(void) {
     test_good();
     test_behavior();
     test_control_data();
+    test_shapes();
     test_refusals();
     if (real && *real) test_real(real);
     else printf("PE_TEST_ENEMY_PACK not set: the real-pack check is skipped\n");

@@ -25,7 +25,16 @@
  *   Version 3 adds, after the events, the clip's travel: s16 x, y, z per frame, a running total from
  *   its first frame (model frame), as the source moves the body by its clips.
  * enemy.json may list "sounds": [file, ...]: PCM WAV files, mono, 16-bit, 8000-48000 Hz, at most
- *   10 seconds each; an event's sound number k plays sounds[k]. */
+ *   10 seconds each; an event's sound number k plays sounds[k].
+ * shapes.bin (optional, version 1): what a controller bends and slides on the model.
+ *   char[4] "PEES", u16 version 1, morph targets, morph vertices, texture groups
+ *   morph vertices  u16 vertex each: the vertices the targets move
+ *   targets         per target, per morph vertex: s16 x, y, z, where that vertex goes (rest pose's
+ *                   model frame, as model.bin's vertices)
+ *   texture groups  per group: u16 triangles, then u16 triangle each
+ *   A morph vertex starts where model.bin puts it, then each target with a weight (4096 = all the
+ *   way; above or below 0..4096 goes past it) pulls it in turn: v += (target - v) * weight / 4096.
+ *   A texture group's triangles draw from a texture offset a controller sets (shift_texture). */
 #ifndef PE_ENEMY_PACK_H
 #define PE_ENEMY_PACK_H
 
@@ -38,6 +47,8 @@
 #define PE_ENEMY_MAX_ATTACKS 4
 #define PE_ENEMY_NO_BONE 0xFF
 #define PE_ENEMY_MAX_SOUNDS 32
+#define PE_ENEMY_MAX_MORPHS 8
+#define PE_ENEMY_MAX_TEX_GROUPS 8
 enum { PE_ENEMY_EVENT_SOUND = 0x00FF, PE_ENEMY_EVENT_HIT = 0x0100 };
 
 enum { PE_ANIM_IDLE, PE_ANIM_WALK, PE_ANIM_HURT, PE_ANIM_DIE, PE_ANIM_ROLES };
@@ -55,6 +66,8 @@ typedef struct {
 } PeEnemyAnim;
 
 typedef struct { int rate, frames; int16_t *pcm; } PeEnemySound;
+
+typedef struct { int triangles; uint16_t *triangle; } PeEnemyTexGroup;
 
 typedef struct {
     int anim;               /* index into anims */
@@ -89,6 +102,14 @@ typedef struct {
     int sounds;
     int hurt_sound, death_sound, attack_sound;  /* optional cue when the corresponding animation is absent */
     PeEnemySound sound[PE_ENEMY_MAX_SOUNDS];
+    /* shapes.bin (above); none: 0 targets and 0 groups */
+    int morph_targets, morph_vertices;
+    uint16_t *morph_vertex;     /* morph_vertices */
+    int16_t (*morph_pos)[3];    /* morph_targets * morph_vertices, target by target */
+    int tex_groups;
+    PeEnemyTexGroup tex_group[PE_ENEMY_MAX_TEX_GROUPS];
+    int16_t *morph_slot;        /* per vertex: its place in morph_vertex, -1: it doesn't morph */
+    uint8_t *tri_group;         /* per triangle: its texture group, 0xFF: none */
 } PeEnemyPack;
 
 /* A PCM WAV (mono, 16-bit) from memory; 0, or -1. s->pcm is malloc'd. */
@@ -106,6 +127,14 @@ unsigned pe_enemy_pack_audio_roles(const PeEnemyPack *pack);
 /* Every vertex posed for frame `frame` of anim `anim` (clamped to its last frame), into out
  * (pack->vertices entries, model frame: floor y 0). Returns 0, -1 for a bad anim. */
 int pe_enemy_pose(const PeEnemyPack *pack, int anim, int frame, int16_t (*out)[3]);
+/* The same with the morph targets pulled by `weight` (morph_targets entries, 4096 = all the way; NULL
+ * or all 0: the rest shape). */
+int pe_enemy_pose_shaped(const PeEnemyPack *pack, int anim, int frame, const int *weight, int16_t (*out)[3]);
+/* Where morph vertex slot `k` stands in the rest pose with those weights (model frame). */
+void pe_enemy_morph_point(const PeEnemyPack *pack, int k, const int *weight, double out[3]);
+/* Builds morph_slot and tri_group from the shapes (the loader and the builder call it). 0, or -1:
+ * out of memory or a shape names a vertex or triangle the model doesn't have. */
+int pe_enemy_pack_index_shapes(PeEnemyPack *pack);
 /* The point `local` (in bone `bone`'s own axes, pack units; {0,0,0}: its joint) at frame `frame` of
  * anim `anim`, in model space (floor y 0, y down): where a body part reaches. 0, or -1. */
 int pe_enemy_bone_point(const PeEnemyPack *pack, int anim, int frame, int bone, const double local[3], double out[3]);

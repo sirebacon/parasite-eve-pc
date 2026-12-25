@@ -160,7 +160,19 @@ static int enemies_build(const PeImpBuild *ctx, const char *asset_id, const char
             pe_imp_catalog_sound(ctx->store, sid, &sounds[i + 1], ignore, sizeof ignore);
         }
     }
-    int rc = pe_enemy_build(&m, &a, &with_cues, sounds, count, asset_id, &p, &info, why, n);
+    PeImpEnemyShapes shapes = {0};   /* optional: a source that bends or slides its model says how */
+    {
+        char sid[PE_IMP_ID_MAX + 8], ignore[160];
+        PeImpRecord *rec = NULL;
+        if (snprintf(sid, sizeof sid, "%s/shapes", asset_id) < (int)sizeof sid &&
+            !pe_imp_catalog_record(ctx->store, sid, PE_IMP_ENEMY_SHAPES_SCHEMA, &rec, ignore, sizeof ignore)) {
+            if (rec->version != PE_IMP_ENEMY_SHAPES_VERSION || pe_imp_enemy_shapes_decode(rec->bytes, rec->size, &shapes))
+                pe_imp_enemy_shapes_free(&shapes);   /* a newer or broken record: built without it */
+            free(rec);
+        }
+    }
+    int rc = pe_enemy_build_shaped(&m, &a, &shapes, &with_cues, sounds, count, asset_id, &p, &info, why, n);
+    pe_imp_enemy_shapes_free(&shapes);
     pe_imp_model_free(&m);
     pe_imp_animation_free(&a);
     for (int i = 0; i < count; i++) free(sounds[i]);

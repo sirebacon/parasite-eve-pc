@@ -124,6 +124,10 @@ typedef struct {
     int after_aya;                   /* think_after_aya: its think goes on once Aya is down */
     int left;                        /* it left the battle unbeaten (leave) */
     int defeat_asked;                /* defeat, during its think: beaten once the think returns */
+    int morph[PE_ENEMY_MAX_MORPHS];  /* set_morph: each target's weight, 4096 all the way */
+    int tex_du[PE_ENEMY_MAX_TEX_GROUPS], tex_dv[PE_ENEMY_MAX_TEX_GROUPS];   /* shift_texture */
+    int dying_think;                 /* think_while_dying: its think goes on at 0 HP, its death waits */
+    int dying;                       /* and its death is under way, waiting for its defeat */
     /* a mod's battle (pe_enemy_battle_api.h) */
     int slot;                        /* the mod's slot for it, -1: none */
     int roster;                      /* its place in the roster, -1: it joined later */
@@ -291,6 +295,9 @@ static PeBattlePack *pe_load(const char *dir) {
     pe_mod_log(MOD_ID, "enemy pack %s loaded: %s, %d bones, %d vertices, %d triangles, %d anims, %d attacks, hp %d",
                pack->folder, pack->name, pack->bones, pack->vertices, pack->triangles, pack->anims,
                pack->attacks, pack->hp);
+    if (pack->morph_targets || pack->tex_groups)
+        pe_mod_log(MOD_ID, "enemy pack %s shapes: %d morph targets on %d vertices, %d texture groups", pack->folder,
+                   pack->morph_targets, pack->morph_vertices, pack->tex_groups);
     return resource;
 }
 
@@ -847,7 +854,7 @@ static int ctl_bone_point(int foe, int bone, const double local[3], double out[3
 
 static int ctl_strike(int foe, int power, int loss, int floor) {
     PeFoe *f = pe_acting(foe);
-    if (!f) return -1;
+    if (!f || f->dying) return -1;
     FieldActor *aya = g_PlayerEntity;
     EnemyCombatant *core = pe_core(f);
     Combatant *ayc = aya ? (Combatant *)aya->state : NULL;
@@ -866,6 +873,7 @@ static int ctl_strike(int foe, int power, int loss, int floor) {
 
 static int ctl_spend_turn(int foe) {
     PeFoe *f = pe_acting(foe);
+    if (f && f->dying) return -1;
     EnemyCombatant *core = f ? pe_core(f) : NULL;
     if (!core) return -1;
     core->curHP = 0;
@@ -874,7 +882,7 @@ static int ctl_spend_turn(int foe) {
 
 static int ctl_hold(int foe, double distance) {
     PeFoe *f = pe_acting(foe);
-    if (!f || !(distance >= 0) || distance > 30000) return -1;
+    if (!f || f->dying || !(distance >= 0) || distance > 30000) return -1;
     for (int i = 0; distance > 0 && i < s.foes; i++)
         if (&s.foe[i] != f && s.foe[i].hold_dist > 0) return -1;
     f->hold_dist = distance;
@@ -913,7 +921,7 @@ static int ctl_set_death(int foe, int anim) {
 
 static int ctl_set_death_pose(int foe, int frames) {
     PeFoe *f = foe >= 0 && foe < s.foes ? &s.foe[foe] : NULL;
-    if (!f || f->dead || f->left || !pe_actor_live(f) || f->anim < 0 || frames < 1 || frames > 250) return -1;
+    if (!f || (f->dead && !f->dying) || f->left || !pe_actor_live(f) || f->anim < 0 || frames < 1 || frames > 250) return -1;
     f->death_hold = frames;
     return 0;
 }
@@ -925,10 +933,31 @@ static int ctl_think_after_aya(int foe, int on) {
     return 0;
 }
 
+static int ctl_set_morph(int foe, int target, int weight) {
+    PeFoe *f = pe_acting(foe);
+    if (!f || target < 0 || target >= f->resource->pack.morph_targets || weight < -0x40000 || weight > 0x40000) return -1;
+    f->morph[target] = weight;
+    return 0;
+}
+
+static int ctl_shift_texture(int foe, int group, int du, int dv) {
+    PeFoe *f = pe_acting(foe);
+    if (!f || group < 0 || group >= f->resource->pack.tex_groups || du < -255 || du > 255 || dv < -255 || dv > 255) return -1;
+    f->tex_du[group] = du, f->tex_dv[group] = dv;
+    return 0;
+}
+
+static int ctl_think_while_dying(int foe, int on) {
+    PeFoe *f = pe_acting(foe);
+    if (!f || f->dying) return -1;
+    f->dying_think = on != 0;
+    return 0;
+}
+
 static const PeEnemyControlApi k_control = {
     sizeof(PeEnemyControlApi), ctl_add, ctl_play, ctl_set_frame, ctl_move, ctl_face, ctl_set_lift,
     ctl_bone_point, ctl_strike, ctl_spend_turn, ctl_hold, ctl_sound, ctl_leave, ctl_defeat, ctl_set_death,
-    ctl_think_after_aya, ctl_set_death_pose,
+    ctl_think_after_aya, ctl_set_death_pose, ctl_set_morph, ctl_shift_texture, ctl_think_while_dying,
 };
 
 static int pe_transform(PeFoe *f, EnemyCombatant *core) {
@@ -939,6 +968,8 @@ static int pe_transform(PeFoe *f, EnemyCombatant *core) {
     ++f->forms;
     f->resource = next;
     f->death_anim = f->death_hold = 0;       /* a clip, or a pose, of the old form's pack */
+    memset(f->morph, 0, sizeof f->morph);    /* the old form's shapes */
+    memset(f->tex_du, 0, sizeof f->tex_du), memset(f->tex_dv, 0, sizeof f->tex_dv);
     f->attack = f->stagger = 0;
     f->last_hp = next->pack.hp;
     pe_set_combat_stats(core, &next->pack);
@@ -998,13 +1029,37 @@ static void pe_foe_think(PeFoe *f) {
 
     /* the frame: idle and walk loop, the rest hold their last frame */
     loop = f->role == ROLE_CONTROL ? f->ctl_loop : f->role == PE_ANIM_IDLE || f->role == PE_ANIM_WALK;
-    if (!(f->dead && f->death_hold)) {
+    if (!(f->dead && f->death_hold && !f->dying)) {
         f->frame += pack->fps / 30.0;
         if (f->frame >= cur->frames) f->frame = loop ? fmod(f->frame, cur->frames) : cur->frames - 1;
         pe_play_events(f, (int)f->frame);
     }
     done = f->frame >= cur->frames - 1;
 
+    if (hp <= 0 && f->ctl && f->dying_think && !f->dead) {   /* think_while_dying: its own death, as long as it takes */
+        f->dying = 1;
+        f->dead = 1;
+        f->attack = f->stagger = 0;
+        f->hold_dist = 0;
+        if (f->roster >= 0) s.defeated |= 1u << f->roster;
+        core->coreFlags &= 0x7FFFFFFFu;
+        core->deathAnimFrame = 250;   /* the game's death steps wait while the actor's frame is below it */
+        core->deathPersist = 1;
+    }
+    if (f->dying) {
+        r = f->ctl ? pe_control_think(f, core, 0) : PE_CONTROL_DEFEATED;
+        if (r == PE_CONTROL_DEFEATED || !f->ctl) {   /* its death is over: the pose holds for the fade */
+            f->dying = f->dying_think = 0;
+            const int hold = f->death_hold ? f->death_hold : 1;
+            core->deathAnimFrame = (u8)hold;
+            f->death_hold = hold;
+            f->death_held = 0;
+            pe_unclaim(f);
+        }
+        a->anim.fixed = 0;   /* below deathAnimFrame: the game waits */
+        pe_place_targets(f);
+        return;
+    }
     if (hp <= 0) {   /* death: its anim plays, then the game fades and frees it */
 dying:
         if (!f->dead) {
@@ -1205,7 +1260,7 @@ static void pe_draw(PeFoe *f, const u32 *view_words) {
     int i, r, c, n = 0, yaw, shade = 0x80;
     double cy, sy;
 
-    pe_enemy_pose(pack, f->anim, (int)f->frame, s_posed);
+    pe_enemy_pose_shaped(pack, f->anim, (int)f->frame, f->morph, s_posed);
     yaw = (a->rot_y + pack->yaw) & 0xFFF;
     cy = cos(yaw * 2 * PE_PI / 4096.0);
     sy = sin(yaw * 2 * PE_PI / 4096.0);
@@ -1266,8 +1321,19 @@ static void pe_draw(PeFoe *f, const u32 *view_words) {
         len = sqrt(nx * nx + ny * ny + nz * nz);
         light = len > 0 ? (int)(0.62 * shade + 0.38 * shade * fabs(-ny * 0.8 + (nx * sy + nz * cy) * 0.6) / len) : shade;
         if (light > 0xFF) light = 0xFF;
-        umin = t->u[0] < t->u[1] ? t->u[0] : t->u[1];
-        if (t->u[2] < umin) umin = t->u[2];
+        int tu[3] = {t->u[0], t->u[1], t->u[2]}, tv[3] = {t->t[0], t->t[1], t->t[2]};
+        const int group = pack->tri_group ? pack->tri_group[i] : 0xFF;
+        if (group != 0xFF && (f->tex_du[group] || f->tex_dv[group])) {   /* shift_texture: drawn from further along */
+            int lo = 1 << 30, hi = -1;
+            for (k = 0; k < 3; ++k) {
+                const int su = tu[k] + f->tex_du[group];
+                lo = su < lo ? su : lo, hi = su > hi ? su : hi;
+            }
+            if (lo >= 0 && hi < pack->tex_w && hi - lo / 128 * 128 <= 255)   /* still inside one page pair: else unshifted */
+                for (k = 0; k < 3; ++k) tu[k] += f->tex_du[group], tv[k] = (tv[k] + f->tex_dv[group]) & 0xFF;
+        }
+        umin = tu[0] < tu[1] ? tu[0] : tu[1];
+        if (tu[2] < umin) umin = tu[2];
         base = umin / 128 * 128;
         {
             PeFt3 *q = &prims[n++];
@@ -1277,9 +1343,9 @@ static void pe_draw(PeFoe *f, const u32 *view_words) {
             q->tag.length = 7;
             q->color = (u32)light | (u32)light << 8 | (u32)light << 16 | 0x24u << 24;
             q->xy0 = (u32)sxy[0]; q->xy1 = (u32)sxy[1]; q->xy2 = (u32)sxy[2];
-            q->uv0 = (u32)(t->u[0] - base) | (u32)t->t[0] << 8 | clut << 16;
-            q->uv1 = (u32)(t->u[1] - base) | (u32)t->t[1] << 8 | tpage << 16;
-            q->uv2 = (u32)(t->u[2] - base) | (u32)t->t[2] << 8;
+            q->uv0 = (u32)(tu[0] - base) | (u32)tv[0] << 8 | clut << 16;
+            q->uv1 = (u32)(tu[1] - base) | (u32)tv[1] << 8 | tpage << 16;
+            q->uv2 = (u32)(tu[2] - base) | (u32)tv[2] << 8;
             q->tag.address = entry->address;
             entry->address = (uintptr_t)&q->tag;
         }

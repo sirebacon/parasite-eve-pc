@@ -234,6 +234,96 @@ static void test_made_up(void) {
     printf("made-up: built, written and loaded back with events and sounds\n");
 }
 
+
+/* The shapes a reader found (pe_imp_enemy_shapes.h, the record "<id>/shapes"): its points matched to
+ * the model's corners (part, place, and a texel when the point has one), each vertex moved by what a
+ * target moves its point; two corners at one spot that morph apart stay two vertices; a face group's
+ * triangles (a quad's two) kept; the bytes round trip; written and loaded back by the game's loader. */
+static void test_shapes(void) {
+    PeImpModel m;
+    PeImpAnimation a;
+    made_up(&m, &a);
+    /* a second triangle on part 1 sharing the head corner's spot, with another texel there */
+    PeImpPart *head = &m.part[1];
+    head->tri = realloc(head->tri, 2 * sizeof *head->tri);
+    head->tri_skin = realloc(head->tri_skin, 2 * sizeof *head->tri_skin);
+    head->tris = 2;
+    static const int lip[3][3] = {{0, -200, 0}, {5, -150, 0}, {-5, -180, 0}};
+    face(&head->tri[1], lip, 3, 0x80, 0x7840);
+    head->tri[1].uv[0][0] = 8, head->tri[1].uv[0][1] = 2;
+    memcpy(head->tri_skin[1], head->tri_skin[0], sizeof head->tri_skin[0]);
+    assert(!pe_imp_model_check(&m, NULL, 0));
+
+    PeImpShapePoint pts[3];
+    PeImpShapeFace faces[1];
+    memset(pts, 0, sizeof pts), memset(faces, 0, sizeof faces);
+    /* the upper lip (the first triangle's corner, by its texel 0,0): up 60, then over 30 */
+    pts[0].part = 1, pts[0].has_uv = 1;
+    pts[0].key[1] = pts[0].base[1] = -200;
+    pts[0].to[0][1] = -260, pts[0].to[1][0] = 30, pts[0].to[1][1] = -200;
+    /* a rigid corner, in its bone's frame: the quad's (-10, 0) down 20 by target 1 */
+    pts[1].part = 0, pts[1].key[0] = pts[1].base[0] = -10;
+    pts[1].to[0][0] = -10, pts[1].to[0][1] = -20, pts[1].to[1][0] = -10;
+    /* a texel no corner has: matches nothing */
+    pts[2].part = 0, pts[2].has_uv = 1, pts[2].uv[0] = 99, pts[2].key[0] = 10;
+    /* the quad, a texture group of its own (group 1) */
+    faces[0].part = 0, faces[0].group = 1, faces[0].corners = 4;
+    faces[0].v0[0] = -10, faces[0].v0[1] = 100;
+    for (int k = 0; k < 4; k++) faces[0].uv[k][0] = (uint8_t)(k * 2), faces[0].uv[k][1] = (uint8_t)k;
+    PeImpEnemyShapes sh = {2, 3, 1, pts, faces}, back;
+
+    /* the record's bytes round trip; broken ones are refused */
+    uint8_t bytes[256];
+    const size_t size = pe_imp_enemy_shapes_size(&sh);
+    assert(size == 8 + 3 * (16 + 12) + 18 && size <= sizeof bytes);
+    assert(!pe_imp_enemy_shapes_encode(&sh, bytes, sizeof bytes) && pe_imp_enemy_shapes_encode(&sh, bytes, size - 1) == -1);
+    assert(!pe_imp_enemy_shapes_decode(bytes, size, &back));
+    assert(back.targets == 2 && back.points == 3 && back.faces == 1);
+    assert(!memcmp(back.point, pts, sizeof pts) && !memcmp(back.face, faces, sizeof faces));
+    pe_imp_enemy_shapes_free(&back);
+    assert(pe_imp_enemy_shapes_decode(bytes, size - 1, &back) == -1 && !back.point);
+    bytes[size - 18 + 2] = 5;                             /* a face with 5 corners */
+    assert(pe_imp_enemy_shapes_decode(bytes, size, &back) == -1 && !back.point && !back.face);
+    pe_imp_enemy_shapes_free(&back);
+
+    PeEnemyPack p, plain;
+    PeEnemyBuildInfo info;
+    char why[200] = "", err[200] = "", folder[1100];
+    assert(!pe_enemy_build(&m, &a, &k_profile, NULL, 0, "test:enemy/test", &plain, &info, why, sizeof why));
+    assert(plain.vertices == 8 && plain.morph_targets == 0 && plain.tex_groups == 0 && !plain.tri_group);   /* the lips share */
+    pe_enemy_pack_free(&plain);
+    int rc = pe_enemy_build_shaped(&m, &a, &sh, &k_profile, NULL, 0, "test:enemy/test", &p, &info, why, sizeof why);
+    if (rc) printf("build shaped: %s\n", why);
+    assert(!rc && fabs(info.scale - 2.0) < 1e-9);
+    assert(p.vertices == 9 && p.morph_targets == 2 && p.morph_vertices == 2 && p.tex_groups == 2);   /* the lips apart */
+    int lips = 0, upper = -1, rigid = -1;
+    for (int i = 0; i < p.vertices; i++) {
+        if (p.vertex[i].x == 0 && p.vertex[i].y == -400) lips++, upper = p.morph_slot[i] >= 0 ? i : upper;
+        if (p.vertex[i].x == -20 && p.vertex[i].y == -200 && p.morph_slot[i] >= 0) rigid = i;
+    }
+    assert(lips == 2 && upper >= 0 && rigid >= 0);
+    const int16_t (*to)[3] = p.morph_pos;
+    const int ku = p.morph_slot[upper], kr = p.morph_slot[rigid];
+    assert(to[ku][0] == 0 && to[ku][1] == -520 && to[p.morph_vertices + ku][0] == 60 && to[p.morph_vertices + ku][1] == -400);
+    assert(to[kr][0] == -20 && to[kr][1] == -240 && to[p.morph_vertices + kr][1] == -200);
+    assert(p.tex_group[0].triangles == 0 && p.tex_group[1].triangles == 2);
+    for (int t = 0; t < p.triangles; t++) {
+        const int on_quad = p.vertex[p.triangle[t].v[0]].bone == 0 && p.vertex[p.triangle[t].v[0]].bone2 == PE_ENEMY_NO_BONE;
+        assert(p.tri_group[t] == (on_quad ? 1 : 0xFF));
+    }
+    snprintf(folder, sizeof folder, "%s/shaped", s_dir);
+    assert(!pe_enemy_write(&p, folder, why, sizeof why));
+    PeEnemyPack loaded;
+    if (pe_enemy_pack_load(&loaded, folder, err, sizeof err)) { printf("load shaped: %s\n", err); assert(0); }
+    assert(loaded.morph_targets == 2 && loaded.morph_vertices == 2 && loaded.tex_groups == 2 && loaded.tex_group[1].triangles == 2);
+    assert(!memcmp(loaded.morph_vertex, p.morph_vertex, 2 * sizeof *p.morph_vertex));
+    assert(!memcmp(loaded.morph_pos, p.morph_pos, 4 * sizeof *p.morph_pos) && !memcmp(loaded.tri_group, p.tri_group, (size_t)p.triangles));
+    pe_enemy_pack_free(&loaded);
+    pe_enemy_pack_free(&p);
+    pe_imp_model_free(&m);
+    pe_imp_animation_free(&a);
+}
+
 static void test_real(void) {
     const char *dir = getenv("PE_TEST_RE3_PC");
     if (!dir || !*dir) { printf("real: PE_TEST_RE3_PC not set, skipped\n"); return; }
@@ -298,6 +388,7 @@ int main(void) {
     pe_imp_mkdirs(s_dir);
     test_made_up();
     test_control_data();
+    test_shapes();
     test_real();
     printf("ok\n");
     return 0;
