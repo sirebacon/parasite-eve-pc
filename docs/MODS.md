@@ -76,6 +76,24 @@ When it's on, the game also loads mods that come as programs (`.dll`, `.so` or `
 `mods` folder). Those can do anything on your computer, so turn it on only for mods you trust. See
 [native plugins](NATIVE_PLUGINS.md).
 
+### Install and update mods
+
+On desktop builds with mod downloads enabled, open **F1 → Manage mods → Install & update**.
+PE starts with no source selected and remembers the last URL you chose.
+
+1. Copy a GitHub repository URL or a direct HTTPS link to a ZIP, .pemod or platform plugin.
+   Choose **Paste mod URL** to check it. For a GitHub repository, PE looks at the latest
+   release and prefers a ZIP ending in -windows.zip, -macos.zip, -linux.zip or -linux-arm64.zip
+   for your platform. If several packages match, paste the exact download link.
+2. Compare **Installed** and **Available**. GitHub repositories show release tags. Direct links
+   show the first 16 characters of the SHA-256 checksum. Use **Check for updates** to refresh.
+   **Check at startup** is off by default.
+3. Choose **Install / Update** and confirm. PE verifies the download against SHA256SUMS
+   in the release or beside the linked file. ZIPs can contain .pemod files and native plugins.
+   PE asks separately before enabling mods or native plugins. Only install mods you trust.
+4. Restart PE to apply the changes. To remove a mod installed through this menu, select its
+   source, choose **Uninstall mod**, confirm and restart. PE removes the recorded files.
+
 Some rows are marked "press twice", such as **Buy** and **Dismantle**. The first press asks, the
 second press does it. Rows on **F1 → PE Enhancements → Debug** are tuning and test tools. They
 change the balance and are not needed for normal play.
