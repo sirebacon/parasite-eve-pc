@@ -15,6 +15,8 @@
  * changes meaning. */
 
 #include <stdint.h>
+struct BattleInitSlot;
+struct MenuWidgetNode;
 #include "common.h"
 #include "pe1/actor_model.h"
 #include "pe1/akao/pan3d.h"
@@ -119,6 +121,11 @@ typedef struct Pe1UiKit {
     int (*item_context)(void);             /* Menu_GetItemContextFlag */
     int (*clamp_range)(int value);         /* Menu_ClampRange */
     MemCardSaveSlot *(*card_slot)(unsigned port, int slot);   /* MemCard_GetSlot */
+    /* since struct_size reaches them: the menus' own drawing, and the P.E. tab's list */
+    void (*print_raw_text)(u8 *text);      /* Draw_PrintRawText: glyph-code text at the cursor */
+    void (*offset_cursor)(int x, int y);   /* Draw_OffsetCursor */
+    int (*battle_equip_mode)(void);        /* Menu_GetBattleEquipMode: nonzero when the menu is a fight's */
+    void (*powers_list_draw)(struct MenuWidgetNode *node);   /* Menu_DrawEquipModList: the P.E. tab list's draw */
 } Pe1UiKit;
 
 /* Aya's things: the bag and storage, the weapons, the ammo pools and the bag's size. */
@@ -136,6 +143,9 @@ typedef struct Pe1InventoryKit {
     int (*override_selected)(void);                                 /* Inv_IsActiveListOverrideSelected */
     ItemDataRecord *(*find_slot)(int id);                           /* Inv_FindSlotByIndex */
     ItemDataRecord *(*equipped_weapon)(void);                       /* the equipped weapon's record, or NULL */
+    /* since struct_size reaches them: the packed list a menu shows (the P.E. tab's powers) */
+    InventoryItemWorkspace *workspace;     /* g_InventoryItemWorkspace: .packed is g_InvPackedList */
+    s32 *packed_count;                     /* g_InvPackedListCount */
 } Pe1InventoryKit;
 
 /* Battles: their state and the steps a mod running its own fight needs. */
@@ -147,6 +157,10 @@ typedef struct Pe1BattleKit {
     int *frame_counter;                    /* g_BattleFrameCounter */
     void (*reset_enemy_stats)(int mode);   /* Battle_ResetEnemyStats */
     void (*load_weapon_modifiers)(void);   /* BattleCmd_LoadWeaponModifiers */
+    /* since struct_size reaches them: Aya's committed act (PE_HOOK_PLAYER_ACTION reads it) */
+    struct BattleInitSlot *action_queue;   /* g_BattleActionQueue[45]: each entry's actor and command */
+    u8 *action_count;                      /* g_BattleActionQueueCount */
+    void (*dispatch_effect)(void);         /* Battle_DispatchEntityEffect: sets a plain act going */
 } Pe1BattleKit;
 
 /* Aya's levels: the game's tables. */

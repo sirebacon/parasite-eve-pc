@@ -182,9 +182,9 @@ host services, declared in `mods/host/pe_kit_pe1.h`, all at version `PE1_KIT_VER
 | --- | --- |
 | `pe1.field` | The player and the actor list, the pads, the move lock, scrolling, the scene asked for and running, the game state, room script variables, field sounds, and muting the game's music |
 | `pe1.render` | Drawing and transforming the game's models, the presented picture, the movie decoder's table, and the GPU calls (`DrawSync`, `LoadImage`, `StoreImage`, the video mode) |
-| `pe1.ui` | Menu sounds, the text boxes and their glyphs, the choice cursor, the equip and skill screens, and card slots |
-| `pe1.inventory` | Aya's state and bag, the ammo pools, the active list, slot limits, extra slots for gear that never counts, and the equipped weapon |
-| `pe1.battle` | The saved battle state, the battle mode, target count and frame counter, and resetting enemies |
+| `pe1.ui` | Menu sounds, the text boxes and their glyphs, the choice cursor, the equip and skill screens, card slots, and (later fields) printing menu text, moving the cursor, whether a menu is a fight's, and the P.E. tab list's draw function |
+| `pe1.inventory` | Aya's state and bag, the ammo pools, the active list, slot limits, extra slots for gear that never counts, the equipped weapon, and (later fields) the item workspace with its packed list and that list's count |
+| `pe1.battle` | The saved battle state, the battle mode, target count and frame counter, resetting enemies, and (later fields) Aya's committed action queue, its count, and setting a plain act going |
 | `pe1.stats` | Aya's level tables |
 
 Each field is the game's own function, or the address of the game's own variable, so the kit

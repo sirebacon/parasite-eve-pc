@@ -5,6 +5,7 @@
 
 #include "pe_mod_api.h"
 #include "pe1/akao/spu_voice.h"
+#include "pe1/battle.h"
 #include "pe1/battle_modifiers.h"
 #include "pe1/battle_runtime.h"
 #include "pe1/battle_status.h"
@@ -21,7 +22,11 @@
 #include "pe1/field_sfx.h"
 #include "pe1/inventory_queries.h"
 #include "pe1/inventory_slots.h"
+#include "pe1/draw_state.h"
 #include "pe1/menu_equipment.h"
+#include "pe1/menu_item_rows.h"
+#include "pe1/menu_state.h"
+#include "pe1/text.h"
 #include "pe1/menu_inventory.h"
 #include "pe1/menu_sound.h"
 #include "pe1/scene_dispatch.h"
@@ -69,15 +74,18 @@ static void fill(void) {
         sizeof s_ui, Menu_PlayMoveSound, Menu_PlayConfirmSound, Menu_PlayCancelSound, g_TextboxEntries,
         &g_TextboxGlyphWidths, &g_TextboxGlyphCount, &g_DialogueChoiceCursor, &g_MenuEquipSlotIndex,
         Menu_OpenEquipScreen, Menu_OpenSkillSelectionView, Menu_GetItemContextFlag, Menu_ClampRange, MemCard_GetSlot,
+        Draw_PrintRawText, Draw_OffsetCursor, Menu_GetBattleEquipMode, Menu_DrawEquipModList,
     };
     s_inventory = (Pe1InventoryKit){
         sizeof s_inventory, &g_PlayerInventoryState, g_KeyItemRecords, &g_InvItemPtr, &g_InvSlotLimit,
         &g_InvExtraSlotCount, Inv_GetAyaSlotLimit, Inv_RecalcSlotStats, Inv_BuildWeaponList, Inv_SelectActiveList,
-        Inv_IsActiveListOverrideSelected, Inv_FindSlotByIndex, equipped_weapon,
+        Inv_IsActiveListOverrideSelected, Inv_FindSlotByIndex, equipped_weapon, &g_InventoryItemWorkspace,
+        &g_InvPackedListCount,
     };
     s_battle = (Pe1BattleKit){
         sizeof s_battle, &g_SavedBattleStateTail, &g_BattleModeState, &g_BattleTargetCount, &g_BattleFrameCounter,
-        Battle_ResetEnemyStats, BattleCmd_LoadWeaponModifiers,
+        Battle_ResetEnemyStats, BattleCmd_LoadWeaponModifiers, g_BattleActionQueue, &g_BattleActionQueueCount,
+        Battle_DispatchEntityEffect,
     };
     s_stats = (Pe1StatsKit){
         sizeof s_stats, Aya_StatQueryLevelAndSubLevel, Aya_StatQueryDistanceAndSubLevel, Aya_LookupLevelStats,
