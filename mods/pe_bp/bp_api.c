@@ -21,7 +21,11 @@ static struct { char id[PAUSE_ID]; unsigned features; } s_pauses[MAX_PAUSES];
 
 void bp_api_bind(const BpApiHost *host) { s_host = host; }
 #ifdef PE_BP_UNIT_TESTS
-void bp_api_reset_for_tests(void) { memset(s_pauses, 0, sizeof s_pauses); }
+void bp_api_reset_for_tests(void) {
+    memset(s_pauses, 0, sizeof s_pauses);
+    for (int i = 0; i < BP_DEFENSE_TRACKS; ++i) bp_set_price_scale(0, i, 0);
+    for (int i = 0; i < BP_MASTERY_LINES; ++i) bp_set_price_scale(1, i, 0);
+}
 #endif
 
 static void say(const char *line) { if (s_host && s_host->log) s_host->log(line); }
@@ -207,8 +211,23 @@ static int api_pause(const char *mod_id, uint32_t features) {
     return 0;
 }
 
+static int api_set_price_scale(int kind, int index, uint32_t percent, const char *by) {
+    int r;
+    if (kind != PE_BP_DEFENSE && kind != PE_BP_MASTERY) return BP_ERR_UNKNOWN;
+    r = bp_set_price_scale(kind == PE_BP_MASTERY, index, percent);
+    if (r == -1) return BP_ERR_UNKNOWN;
+    if (r == -2) return BP_ERR_OVERFLOW;
+    {
+        char line[96];
+        snprintf(line, sizeof line, "price of %s set to %u%% by %s", api_key(kind, index), (unsigned)bp_price_scale(kind == PE_BP_MASTERY, index),
+                 by && by[0] ? by : "a mod");
+        say(line);
+    }
+    return BP_OK;
+}
+
 static const PeBpApi s_public = {
     sizeof(PeBpApi), api_status, api_rank, api_active_rank, api_carried, api_max_rank, api_key, api_name,
-    api_price, api_quote, api_execute, api_error_text, api_grant_pool, api_pause
+    api_price, api_quote, api_execute, api_error_text, api_grant_pool, api_pause, api_set_price_scale
 };
 const PeBpApi *bp_api_public(void) { return &s_public; }

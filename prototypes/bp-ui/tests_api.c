@@ -107,6 +107,27 @@ static void quotes_and_commits(void) {
     CHECK(api->quote("buy.def.0", &q) == PE_BP_ERR_NOT_LOADED && api->execute("buy.def.0", NULL, &q) == PE_BP_ERR_NOT_LOADED);
 }
 
+/* A mod's own price: buying charges it, the screens' price shows it, a refund never gives back more than the
+ * design's price, and a bad kind, index or percent changes nothing. */
+static void price_scale(void) {
+    PeBpQuote q;
+    fresh();
+    memset(&q, 0, sizeof q); q.struct_size = sizeof q;
+    CHECK(api->set_price_scale(PE_BP_MASTERY, 0, 200, "test_mod") == PE_BP_OK);
+    CHECK(api->price(PE_BP_MASTERY, 0, 1) == 300 && api->price(PE_BP_MASTERY, 0, 3) == 700 && bp_price_scale(1, 0) == 200);
+    CHECK(api->price(PE_BP_MASTERY, 4, 1) == 100 && api->price(PE_BP_DEFENSE, 0, 1) == 75);   /* only Heal */
+    CHECK(api->execute("buy.line.0", "test_mod", &q) == PE_BP_OK && q.bp_cost == 300 && game.bp == 700);
+    CHECK(api->quote("reset.line.0", &q) == PE_BP_OK && q.bp_refund == 150);   /* the design's price back */
+    CHECK(api->set_price_scale(PE_BP_MASTERY, 0, 50, "test_mod") == PE_BP_OK && api->price(PE_BP_MASTERY, 0, 1) == 75);
+    CHECK(api->quote("reset.line.0", &q) == PE_BP_OK && q.bp_refund == 75);    /* never more than it costs now */
+    CHECK(api->set_price_scale(PE_BP_MASTERY, 12, 200, "x") == PE_BP_ERR_UNKNOWN);
+    CHECK(api->set_price_scale(PE_BP_DEFENSE, 5, 200, "x") == PE_BP_ERR_UNKNOWN && api->set_price_scale(2, 0, 200, "x") == PE_BP_ERR_UNKNOWN);
+    CHECK(api->set_price_scale(PE_BP_MASTERY, 0, 1001, "x") == PE_BP_ERR_OVERFLOW && bp_price_scale(1, 0) == 50);
+    CHECK(api->set_price_scale(PE_BP_DEFENSE, 4, 300, NULL) == PE_BP_OK && api->price(PE_BP_DEFENSE, 4, 3) == 600);
+    CHECK(api->set_price_scale(PE_BP_MASTERY, 0, 0, "test_mod") == PE_BP_OK && api->price(PE_BP_MASTERY, 0, 1) == 150);
+    CHECK(api->set_price_scale(PE_BP_DEFENSE, 4, 100, "test_mod") == PE_BP_OK && api->price(PE_BP_DEFENSE, 4, 3) == 200);
+}
+
 static void pauses(void) {
     PeBpStatus s;
     PeBpQuote q;
@@ -179,7 +200,7 @@ static void carried_and_effects(void) {
 int main(void) {
     bp_api_bind(&host);
     api = bp_api_public();
-    table(); status_and_sizes(); quotes_and_commits(); pauses(); grants(); carried_and_effects();
-    puts("PASS: public bp service (table, quotes, commits, events, pauses, grants, struct sizes)");
+    table(); status_and_sizes(); quotes_and_commits(); price_scale(); pauses(); grants(); carried_and_effects();
+    puts("PASS: public bp service (table, quotes, commits, events, prices, pauses, grants, struct sizes)");
     return 0;
 }

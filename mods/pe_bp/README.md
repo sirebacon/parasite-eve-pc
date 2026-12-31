@@ -56,6 +56,7 @@ if (bp && bp->struct_size >= sizeof *bp) {
 | `grant_pool` | Adds upgrade-only BP (buys Resistance, Fortitude, Mastery only). Saved with the game |
 | `pause` | `pause("my_mod", PE_BP_FEATURE_MASTERY)` switches those effects off until `pause("my_mod", 0)`. Ranks stay; purchases there are refused. Not saved; each mod's pause is its own (up to 8 mods) |
 | `error_text` | The player-facing reason for a `PE_BP_ERR_*` |
+| `set_price_scale` | Appended (check `struct_size`): `set_price_scale(PE_BP_MASTERY, 0, 200, "my_mod")` makes Heal cost twice the design's price, on the screens and in `price`. A refund or EX carry gives back the lower of that and the design's price. Not saved; 0 puts the design's price back |
 
 Kinds and indexes, requests, error numbers and struct rules are listed with the declarations.
 Out-structs carry `struct_size`: set it to `sizeof` your struct and fields appended later are

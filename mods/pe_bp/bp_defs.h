@@ -44,8 +44,14 @@ const char *bp_gear_stat_name(int armor, int stat);
 int bp_armor_chance(int track, int slow);      /* vanilla armor-mod chance, percent */
 unsigned bp_track_price(int track, int rank);  /* price of rank `rank` (1-based) */
 unsigned bp_line_price(int line, int rank);
-unsigned bp_track_spent(int track, int rank);  /* total BP for ranks 1..rank */
+unsigned bp_track_spent(int track, int rank);  /* what ranks 1..rank are worth back (refunds, EX carry) */
 unsigned bp_line_spent(int line, int rank);
+/* A mod's own price for a track (line 0) or a Mastery line (line 1): percent of the design's, 1 to
+ * BP_PRICE_SCALE_MAX, 0 or 100 the design's. Buying charges it; refunds give back the lower of it and the
+ * design's. Not saved. 0, -1 for a bad index, -2 for a percent too high. */
+enum { BP_PRICE_SCALE_MAX = 1000 };
+int bp_set_price_scale(int line, int index, unsigned percent);
+unsigned bp_price_scale(int line, int index);  /* percent in force, 100 when unset */
 /* Real one-time PE cost at a Mastery rank (vanilla drain, PE Light x2/3), or -1 when the
  * power has no fixed drain. Rebalance's own costs are not in this number. */
 int bp_line_cost(int line, int rank, int pe_light, int max_pe);

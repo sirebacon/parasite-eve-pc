@@ -523,6 +523,12 @@ typedef struct PeBpApi {
      * the game. PE_BP_ERR_OVERFLOW past 99,999 (nothing added). */
     int (*grant_pool)(uint32_t bp, const char *by);
     int (*pause)(const char *mod_id, uint32_t features);    /* 0 ok, -1 refused (table full, no id) */
+    /* Appended (check struct_size): a mod's own price for a track or line, as a percent of the design's,
+     * 1 to 1000 (0 or 100: the design's). Buying charges it, price() and the BP screens show it; refunds and
+     * EX carryover give back the lower of it and the design's, so a rank never returns more than it cost.
+     * Not saved: set it again each time the mod starts, and 0 when it stops. PE_BP_OK, PE_BP_ERR_UNKNOWN
+     * (bad kind or index) or PE_BP_ERR_OVERFLOW (above 1000). by: the calling mod's id. */
+    int (*set_price_scale)(int kind, int index, uint32_t percent, const char *by);
 } PeBpApi;
 
 

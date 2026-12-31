@@ -85,11 +85,33 @@ const char *bp_gear_stat_name(int armor, int stat) {
     return stat >= 0 && stat < 3 ? (armor ? vest : gun)[stat] : "";
 }
 
-unsigned bp_track_price(int t, int rank) {
+/* A mod's own price for a track or a line, as a percent of the design's (0: the design's). Not saved: the mod
+ * sets it again each time it starts. */
+static uint16_t s_scale[2][BP_MASTERY_LINES];
+static int scale_slot(int line, int index) {
+    return line ? index >= 0 && index < BP_MASTERY_LINES : index >= 0 && index < BP_DEFENSE_TRACKS;
+}
+int bp_set_price_scale(int line, int index, unsigned percent) {
+    if (!scale_slot(line, index)) return -1;
+    if (percent > BP_PRICE_SCALE_MAX) return -2;
+    s_scale[line ? 1 : 0][index] = (uint16_t)(percent == 100 ? 0 : percent);
+    return 0;
+}
+unsigned bp_price_scale(int line, int index) {
+    const unsigned pct = scale_slot(line, index) ? s_scale[line ? 1 : 0][index] : 0;
+    return pct ? pct : 100;
+}
+static unsigned scaled(unsigned base, int line, int index) {
+    const unsigned pct = bp_price_scale(line, index);
+    if (!base || pct == 100) return base;
+    unsigned long v = (unsigned long)base * pct / 100;
+    return v < 1 ? 1 : v > BP_MAX ? BP_MAX : (unsigned)v;
+}
+static unsigned track_base(int t, int rank) {
     const BpTrackDef *d = bp_defense_def(t);
     return d && rank >= 1 && rank <= BP_MAX_RANK ? d->price[rank - 1] : 0;
 }
-unsigned bp_line_price(int l, int rank) {
+static unsigned line_base(int l, int rank) {
     const BpLineDef *d = bp_line_def(l);
     if (!d || rank < 1 || rank > d->ranks) return 0;
     switch (d->tier) {
@@ -99,8 +121,20 @@ unsigned bp_line_price(int l, int rank) {
     default:  return 100u;                          /* Scan: one rank */
     }
 }
-unsigned bp_track_spent(int t, int rank) { unsigned n = 0; for (int i = 1; i <= rank; ++i) n += bp_track_price(t, i); return n; }
-unsigned bp_line_spent(int l, int rank) { unsigned n = 0; for (int i = 1; i <= rank; ++i) n += bp_line_price(l, i); return n; }
+unsigned bp_track_price(int t, int rank) { return scaled(track_base(t, rank), 0, t); }
+unsigned bp_line_price(int l, int rank) { return scaled(line_base(l, rank), 1, l); }
+/* What ranks are worth back (Wayne's refunds, EX carryover): the lower of the design's price and the one in
+ * force, so a rank bought at one price and refunded at another never gives back more than was paid. */
+unsigned bp_track_spent(int t, int rank) {
+    unsigned n = 0;
+    for (int i = 1; i <= rank; ++i) { unsigned b = track_base(t, i), p = bp_track_price(t, i); n += p < b ? p : b; }
+    return n;
+}
+unsigned bp_line_spent(int l, int rank) {
+    unsigned n = 0;
+    for (int i = 1; i <= rank; ++i) { unsigned b = line_base(l, i), p = bp_line_price(l, i); n += p < b ? p : b; }
+    return n;
+}
 int bp_effective_resist(int armor, int rank) {
     int bp = 10 * rank;
     return 100 - (100 - armor) * (100 - bp) / 100;
