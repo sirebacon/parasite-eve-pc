@@ -14,6 +14,7 @@
 #include "pe1/render_object.h"
 #include "pe1/render_setup.h"
 #include "pe1/render_tint.h"
+#include "pe_hooks.h"
 #ifdef PE_PS5_GPU_NATIVE
 #include "pe1/model_fill_lighting.h"
 #endif
@@ -1769,6 +1770,10 @@ static u32 Render_EvalDynamicVertexColor(const PgxpBoneMatrix *f_bone,
  * light matrix times the part matrix, every vertex triple gets an NCCT colour
  * from the base colour, and the first coded vertex colour of the triple gets
  * a second NCCT into the alternate colour table. */
+static int Render_ClampByte(int v) {
+    return v < 0 ? 0 : v > 255 ? 255 : v;
+}
+
 void Render_DrawObject(RenderObjectEntity *entity, union RenderLightingMatrix *view) {
     u32 baseColourStorage;
     GteMatrix lightMatrixStorage = {0};
@@ -1780,6 +1785,10 @@ void Render_DrawObject(RenderObjectEntity *entity, union RenderLightingMatrix *v
     double amb = 0.0;
     double pos_r = 0.0, pos_g = 0.0, pos_b = 0.0;
     double neg_r = 0.0, neg_g = 0.0, neg_b = 0.0;
+    PeHookActorLight ownLight = {0};
+    RenderLightingMatrix ownView = {0};
+    GteMatrix ownColour = {0};
+    u32 savedColour[5];
     int i, j;
 #ifdef PE_PS5_GPU_NATIVE
     const int fillPreset=Render_GetModelFillLighting();
@@ -1790,7 +1799,25 @@ void Render_DrawObject(RenderObjectEntity *entity, union RenderLightingMatrix *v
     if(Psyz_GpuGetFrameInterpolation())Render_RegisterInterpolationPackets(entity,0);
     *baseColour = g_RenderFadeColour;
     matrix = entity->matrices;
-    dynamic_light = Psyz_VideoGetDynamicLighting() && (view == &g_RenderLightingState);
+    /* A mod may light this actor itself (PE_HOOK_ACTOR_LIGHT): its three lights take the place of the game's two
+     * and its ambient colour the place of the shade, for this draw only. The colour matrix it loads is put back
+     * afterwards, since other draws reuse the one the game set. */
+    ownLight.object = entity;
+    if (view == &g_RenderLightingState) {
+        (void)PE_HOOK(PE_HOOK_ACTOR_LIGHT, &ownLight);
+    }
+    if (ownLight.on) {
+        for (i = 0; i < 5; i++)
+            savedColour[i] = Psyz_GteCtrlRead(16 + i);
+        for (i = 0; i < 3; i++)
+            for (j = 0; j < 3; j++) {
+                ownView.matrix.m[i][j] = ownLight.light[i][j];
+                ownColour.m[i][j] = ownLight.color[i][j];
+            }
+        gte_SetColorMatrix(&ownColour);
+        view = &ownView;
+    }
+    dynamic_light = !ownLight.on && Psyz_VideoGetDynamicLighting() && (view == &g_RenderLightingState);
     if (dynamic_light) {
         double pos_int = (double)ClampLight(entity->shade + entity->lightPositiveY);
         double neg_int = (double)ClampLight(entity->shade + entity->lightNegativeY);
@@ -1809,7 +1836,11 @@ void Render_DrawObject(RenderObjectEntity *entity, union RenderLightingMatrix *v
         neg_g = neg_int * tg;
         neg_b = neg_int * tb;
     }
-    gte_SetBackColor(entity->shade, entity->shade, entity->shade);
+    if (ownLight.on)
+        gte_SetBackColor(Render_ClampByte(ownLight.back[0]), Render_ClampByte(ownLight.back[1]),
+                         Render_ClampByte(ownLight.back[2]));
+    else
+        gte_SetBackColor(entity->shade, entity->shade, entity->shade);
     for (i = 0; i < entity->header->part_count; matrix++, i++) {
         RenderObjectPart *part = &entity->parts[i];
         int first;
@@ -1913,6 +1944,9 @@ void Render_DrawObject(RenderObjectEntity *entity, union RenderLightingMatrix *v
 #endif
         }
     }
+    if (ownLight.on)
+        for (i = 0; i < 5; i++)
+            Psyz_GteCtrlWrite(16 + i, savedColour[i]);
 }
 
 

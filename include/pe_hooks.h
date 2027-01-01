@@ -151,6 +151,12 @@ typedef enum PeHookId {
                           * (Inv_AmmoPoolIndex); a mod's ammo scheme may pick another; appended */
     PE_HOOK_WEAPON_SHOT, /* PeHookWeaponShot: a live round's shot, then the hits it lands, are about to be
                           * shown; a mod that draws a weapon's shot itself may hide the game's; appended */
+    /* Parasite Eve PC 0.19's next two ids, kept free here so the ids stay the same as the game's own:
+     * this kit doesn't call them yet, and a handler for them is never asked */
+    PE_HOOK_EFFECT_PICTURE,
+    PE_HOOK_MENU_DRAW,
+    PE_HOOK_ACTOR_LIGHT, /* PeHookActorLight: an actor's model is about to be lit with the game's own actor
+                          * lights (Render_DrawObject); a mod may light it with lights of its own; appended */
     PE_HOOK_COUNT
 } PeHookId;
 
@@ -237,6 +243,23 @@ enum { PE_SHOT_ROUND, PE_SHOT_HIT };
 typedef struct PeHookWeaponShot {
     int part, effect, sound;
 } PeHookWeaponShot;
+
+/* The lights on one actor's model as it is drawn. `object` is its RenderObjectEntity. The game lights an actor
+ * with two lights straight up and down in one colour; a handler that sets `on` lights it with its own for this
+ * draw, as the GTE does: each corner's colour is the model's colour times (back + color x max(0, light x n)),
+ * where n is the corner's normal turned by its part's rotation. `light` holds one light's direction a row, in
+ * world space, 4096 = full strength (its row points the way a surface faces to catch it); `color` is the GTE's
+ * colour matrix, a row a channel (r, g, b) and a column a light, 4096 = full; `back` is the colour with no light
+ * on it, 0-255 a channel as SetBackColor takes it (the game's own is the actor's shade, on all three). A row or
+ * column of zeros leaves that light out. The
+ * game's smooth lighting option doesn't apply to a model lit this way. */
+typedef struct PeHookActorLight {
+    const void *object;
+    int on;
+    short light[3][3];
+    short color[3][3];
+    int back[3];
+} PeHookActorLight;
 
 typedef struct PeHookStealResult {
     int item, success;

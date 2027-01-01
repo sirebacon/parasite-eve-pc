@@ -3870,7 +3870,7 @@
     },
     {
       "path": "include/pe_hooks.h",
-      "sha256": "f3e70839ab0cd987ee13518ad9b7946cd045e087682696f9021e91e45ab262c1"
+      "sha256": "ca7efdc8120c5ce1a07983fdf93770b780e6ed7232f0b726b04a8f142bf1c62e"
     },
     {
       "path": "include/pe_model_texture_pages.h",
@@ -4090,7 +4090,7 @@
     },
     {
       "path": "mods/host/pe_mod_host.c",
-      "sha256": "b700bbf96d71eb4b8c2132c28da9795aff6b7604f1034c4b3584c75267c9a098"
+      "sha256": "b8b972aa7ff37aa88ba32a9c0932ff9f9327c5a67a8e0d1a721c7063ecec8072"
     },
     {
       "path": "mods/host/pe_mod_host.h",
@@ -4290,7 +4290,7 @@
     },
     {
       "path": "mods/host/pe_services.h",
-      "sha256": "a51ea641e78eb6e163207f8411f791bde491e961f1aa95cdf5860025b2df8e67"
+      "sha256": "63aae13f81c562b7d296c577fcf2e17b8b252862cc0e80a7671afb9d48f27aac"
     },
     {
       "path": "mods/host/pe_shared_services.h",
